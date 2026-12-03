@@ -72,7 +72,7 @@ go_ok() {
 install_go() {
   local version archive prefix
   version=$(tr -d ' \n' <"$repo_root/go.mod" | sed -n 's/.*go\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')
-  [ -n "$version" ] || version=1.26.10
+  [ -n "$version" ] || version=1.26.11
   prefix="${GEMCP_LOCAL_GO_PREFIX:-$HOME/.local/go-$version}"
   archive="/tmp/go${version}.linux-amd64.tar.gz"
   need_cmd curl "needed to download Go $version"
