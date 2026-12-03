@@ -122,7 +122,7 @@ Paid AutoDL needs a reachable HTTPS `GEMCP_PUBLIC_URL` and the scheduler on. Clo
 
 ## AutoDL training edition
 
-`GEMCP_EDITION=autodl-train` keeps this binary and shelves the research Graph plus local CPU, Cloud SSH, and self-hosted nodes. What remains is AutoDL Private Cloud / Public Elastic: prepare, confirm the exact digest, submit, status, logs, artifacts, and stop. Unset or `full` is the control plane described above. See [AutoDL training edition](docs/autodl-train.md).
+`GEMCP_EDITION=autodl-train` keeps this binary and shelves the research Graph plus local CPU, Cloud SSH, and self-hosted nodes. What remains is AutoDL Private Cloud / Public Elastic: prepare, confirm the exact digest, submit, status, logs, artifacts, and stop. `GEMCP_AUTODL_FLEX=true` on that edition lets an Agent Token submit from a GitHub URL, argv, image, and GPU profile; runs inside an Owner lease on that token are auto-confirmed, and the Project budget cap still applies. Unset or `full` is the control plane described above. See [AutoDL training edition](docs/autodl-train.md).
 
 ```text
 You  --HTTPS Web-->  Gemcp  --MCP-->  coding agent

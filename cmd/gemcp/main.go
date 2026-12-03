@@ -83,7 +83,7 @@ func runServer() error {
 	configureLogger(cfg.LogLevel)
 	slog.Info("gemcp edition", "edition", cfg.Edition.String())
 	if cfg.Edition.IsAutoDLTrain() {
-		slog.Info("autodl-train edition: research Graph, local CPU, Cloud SSH, and self-hosted nodes are disabled")
+		slog.Info("autodl-train edition: research Graph, local CPU, Cloud SSH, and self-hosted nodes are disabled", "flex", cfg.AutoDLFlex)
 	}
 	secretBox, err := secrets.New(cfg.MasterKey)
 	if err != nil {

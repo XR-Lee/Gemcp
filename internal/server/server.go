@@ -22,6 +22,7 @@ import (
 	"github.com/XR-Lee/Gemcp/internal/execution"
 	"github.com/XR-Lee/Gemcp/internal/experiment"
 	"github.com/XR-Lee/Gemcp/internal/finance"
+	"github.com/XR-Lee/Gemcp/internal/flex"
 	"github.com/XR-Lee/Gemcp/internal/httpapi"
 	"github.com/XR-Lee/Gemcp/internal/imagebake"
 	"github.com/XR-Lee/Gemcp/internal/mcpserver"
@@ -135,6 +136,8 @@ func New(deps Dependencies) *http.Server {
 	protected.GET("/projects/:id/agent-tokens", agentTokenHandlers.List)
 	protected.POST("/projects/:id/agent-tokens", agentTokenHandlers.Issue)
 	protected.PATCH("/projects/:id/agent-tokens/:tokenID", agentTokenHandlers.UpdateScopes)
+	protected.PUT("/projects/:id/agent-tokens/:tokenID/flex-lease", agentTokenHandlers.SetFlexLease)
+	protected.DELETE("/projects/:id/agent-tokens/:tokenID/flex-lease", agentTokenHandlers.ClearFlexLease)
 	protected.DELETE("/projects/:id/agent-tokens/:tokenID", agentTokenHandlers.Revoke)
 	protected.POST("/projects/:id/agent-enrollments", agentTokenHandlers.IssueEnrollment)
 	protected.DELETE("/projects/:id/agent-enrollments/:enrollmentID", agentTokenHandlers.RevokeEnrollment)
@@ -193,6 +196,7 @@ func New(deps Dependencies) *http.Server {
 				SourceMaxBytes: deps.Config.RunnerSourceMaxBytes, SelfHostedEnabled: deps.Config.SelfHostedEnabled,
 				SSHCloudEnabled: deps.Config.SSHCloudEnabled,
 				AutoDLOnly:      deps.Config.Edition.IsAutoDLTrain(), ResearchShelved: deps.Config.Edition.IsAutoDLTrain(),
+				FlexDatasetOptional: deps.Config.AutoDLFlex,
 			},
 		),
 	}
@@ -248,11 +252,13 @@ func New(deps Dependencies) *http.Server {
 	protected.POST("/projects/:id/image-bakes/:bakeID/cancel", bakeHandlers.Cancel)
 
 	agentAuthService := agentauth.NewService(deps.Ent, deps.Secrets)
+	flexService := flex.New(deps.Config.AutoDLFlex, deps.Ent, deps.Secrets, repositoryService, environmentService, datasetService, experimentService)
 	mcpHandler := mcpserver.New(
 		agentAuthService, experimentService, deps.Build.Version, nil,
 		mcpserver.WithConfiguration(repositoryService, workspacecatalog.NewService(deps.Ent), datasetService),
 		mcpserver.WithEnvironments(environmentService),
 		mcpserver.WithEdition(deps.Config.Edition),
+		mcpserver.WithFlex(flexService),
 		mcpserver.WithResearch(researchService),
 		mcpserver.WithSSHCloud(deps.SSHCloud),
 		mcpserver.WithImageBakes(bakeService),

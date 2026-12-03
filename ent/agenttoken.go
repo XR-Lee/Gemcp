@@ -44,6 +44,8 @@ type AgentToken struct {
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	// LastUsedAt holds the value of the "last_used_at" field.
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
+	// FlexLease holds the value of the "flex_lease" field.
+	FlexLease map[string]interface{} `json:"flex_lease,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the AgentTokenQuery when eager-loading is set.
 	Edges        AgentTokenEdges `json:"edges"`
@@ -174,7 +176,7 @@ func (*AgentToken) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case agenttoken.FieldTokenHash, agenttoken.FieldScopes:
+		case agenttoken.FieldTokenHash, agenttoken.FieldScopes, agenttoken.FieldFlexLease:
 			values[i] = new([]byte)
 		case agenttoken.FieldID, agenttoken.FieldProjectID:
 			values[i] = new(sql.NullInt64)
@@ -280,6 +282,14 @@ func (_m *AgentToken) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.LastUsedAt = new(time.Time)
 				*_m.LastUsedAt = value.Time
+			}
+		case agenttoken.FieldFlexLease:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field flex_lease", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.FlexLease); err != nil {
+					return fmt.Errorf("unmarshal field flex_lease: %w", err)
+				}
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -405,6 +415,9 @@ func (_m *AgentToken) String() string {
 		builder.WriteString("last_used_at=")
 		builder.WriteString(v.Format(time.ANSIC))
 	}
+	builder.WriteString(", ")
+	builder.WriteString("flex_lease=")
+	builder.WriteString(fmt.Sprintf("%v", _m.FlexLease))
 	builder.WriteByte(')')
 	return builder.String()
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/XR-Lee/Gemcp/internal/edition"
 	"github.com/XR-Lee/Gemcp/internal/environmentcatalog"
 	"github.com/XR-Lee/Gemcp/internal/experiment"
+	"github.com/XR-Lee/Gemcp/internal/flex"
 	"github.com/XR-Lee/Gemcp/internal/imagebake"
 	gitrepository "github.com/XR-Lee/Gemcp/internal/repository"
 	"github.com/XR-Lee/Gemcp/internal/research"
@@ -39,6 +40,7 @@ type Server struct {
 	research     *research.Service
 	sshCloud     *sshcloud.Service
 	edition      edition.Edition
+	flex         *flex.Service
 	logger       *slog.Logger
 	handler      http.Handler
 }
@@ -88,6 +90,13 @@ func WithEnvironments(service *environmentcatalog.Service) Option {
 func WithImageBakes(service *imagebake.Service) Option {
 	return func(server *Server) {
 		server.bakes = service
+	}
+}
+
+// WithFlex registers run_flex_training when the service is enabled.
+func WithFlex(service *flex.Service) Option {
+	return func(server *Server) {
+		server.flex = service
 	}
 }
 
@@ -308,6 +317,12 @@ func New(agentAuth *agentauth.Service, experiments *experiment.Service, version 
 			Name: "get_project_cost", Description: "Return the current project budget period, reservations, estimated charges, and available capacity.",
 		}, server.getProjectCost)
 	})
+	if server.flex != nil && server.flex.Enabled() && server.edition.IsAutoDLTrain() {
+		mcp.AddTool(mcpServer, &mcp.Tool{
+			Name:        "run_flex_training",
+			Description: "Submit one AutoDL training run without a pre-registered repository, environment, GPU profile, dataset, or Study. Pass the GitHub URL, argv, image, GPU, and optional /root/autodl-fs dataset path. Gemcp records those rows. A run inside the Owner standing lease on this Agent Token is confirmed automatically and still reserves budget. Anything outside the lease, or a blocked proposal, is returned for the exact digest confirmation and does not spend. Private repositories return a deploy public key and do not start.",
+		}, server.runFlexTraining)
+	}
 	mcpServer.AddResource(&mcp.Resource{
 		Name: "agent-guide", Title: "Gemcp Agent Operating Guide", Description: "Mandatory workflow for safe, immutable, budget-approved Gemcp experiments.",
 		URI: guides.AgentResourceURI, MIMEType: "text/markdown",
@@ -904,6 +919,21 @@ func principalFrom(request *mcp.CallToolRequest) (agentauth.Principal, error) {
 	return principal, nil
 }
 
+func (s *Server) runFlexTraining(ctx context.Context, request *mcp.CallToolRequest, input flex.RunInput) (*mcp.CallToolResult, flex.RunResult, error) {
+	principal, err := principalFrom(request)
+	if err != nil {
+		return nil, flex.RunResult{}, err
+	}
+	if s.flex == nil || !s.flex.Enabled() {
+		return nil, flex.RunResult{}, s.toolError("run_flex_training", flex.ErrDisabled)
+	}
+	result, err := s.flex.Run(ctx, principal, input)
+	if errors.Is(err, flex.ErrDisabled) {
+		return nil, result, err
+	}
+	return nil, result, s.toolError("run_flex_training", err)
+}
+
 func (s *Server) toolError(tool string, err error) error {
 	if err == nil {
 		return nil
@@ -927,6 +957,7 @@ func (s *Server) toolError(tool string, err error) error {
 		experiment.ErrIdempotencyConflict, experiment.ErrBudgetExceeded, experiment.ErrExperimentCap,
 		experiment.ErrCommitVerification, experiment.ErrProjectPaused, experiment.ErrProposalNotFound,
 		experiment.ErrProposalExpired, experiment.ErrProposalChanged, experiment.ErrProposalBlocked,
+		flex.ErrDisabled,
 		research.ErrNodeLimit, research.ErrEdgeLimit,
 	} {
 		if errors.Is(err, public) {

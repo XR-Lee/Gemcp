@@ -25,4 +25,10 @@ This process is the `autodl-train` edition. It schedules AutoDL Private Cloud an
 
 Multi-GPU placement is the confirmed resource profile `gpu_num` on one AutoDL container. This edition does not change replica count after launch. Retry of a failed infrastructure attempt stays inside the control plane's existing attempt cap. Replacing a running machine or scaling the replica count is not a tool.
 
-`submit_experiment` remains the advanced shell path. It still reserves budget and still rejects any backend other than AutoDL Private Cloud or Public Elastic.
+`submit_experiment` remains the advanced shell path. It still reserves budget and still rejects any backend other than AutoDL Private Cloud or Public Elastic. It still needs a repository, environment, and resource profile that already exist.
+
+## Flex training
+
+If `tools/list` includes `run_flex_training`, the Owner enabled flex mode. Call it with the GitHub URL, argv, image UUID, GPU name, Public Elastic region, and an idempotency key. An optional `dataset_root` must be under `/root/autodl-fs/`. Do not register the repository, image, GPU profile, or dataset first, and do not create a Study.
+
+When the result says `submitted: true`, the Owner's standing lease covered that worst-case reservation. Budget was still reserved. When it returns a proposal and a reason such as `no_lease`, `per_run_cap`, `period_cap`, `image_not_allowed`, or `gpu_not_allowed`, do not spend: show the confirmation digest and wait for the Owner. A private repository returns a deploy public key and does not start. Reuse the same idempotency key to retry a submitted run.

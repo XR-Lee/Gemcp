@@ -934,8 +934,12 @@ func (s *Service) proposalAutoDLCheck(ctx context.Context, resolved proposalReso
 		return
 	}
 	if len(resolved.bindings) == 0 {
-		if resolved.preset == "smoke" {
-			add("dataset_bindings", ProposalCheckWarn, "No AutoDL dataset binding is registered", "Identity smoke can proceed. Probe and train require a Project dataset binding under /root/autodl-fs/. Use register_dataset_binding, not register_workspace_dataset.")
+		if resolved.preset == "smoke" || (s.proposalConfig.FlexDatasetOptional && resolved.preset != "provision") {
+			detail := "Identity smoke can proceed. Probe and train require a Project dataset binding under /root/autodl-fs/. Use register_dataset_binding, not register_workspace_dataset."
+			if s.proposalConfig.FlexDatasetOptional && resolved.preset != "smoke" {
+				detail = "Flex mode is allowing this run without a dataset binding. Pass dataset_root to record one. The Runner fails closed if the training code expects data that is not on the image."
+			}
+			add("dataset_bindings", ProposalCheckWarn, "No AutoDL dataset binding is registered", detail)
 			return
 		}
 		add("dataset_bindings", ProposalCheckFail, "No AutoDL dataset binding is registered", "Call register_dataset_binding with a /root/autodl-fs root, optionally catalog=scanobjectnn-objbg and HTTPS sources, then prepare_experiment with runtime_preset=provision before probe or train.")

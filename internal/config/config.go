@@ -16,21 +16,24 @@ import (
 const defaultDatabaseURL = "postgres://gemcp:gemcp@localhost:5432/gemcp?sslmode=disable"
 
 type Config struct {
-	Edition                  edition.Edition
-	Environment              string
-	Address                  string
-	DatabaseURL              string
-	DatabaseConnectTimeout   time.Duration
-	ShutdownTimeout          time.Duration
-	LogLevel                 string
-	MasterKey                string
-	BootstrapToken           string
-	AutoMigrate              bool
-	SecureCookies            bool
-	PublicURL                string
-	SelfHostedEnabled        bool
-	SSHCloudEnabled          bool
-	LocalProcessEnabled      bool
+	Edition                edition.Edition
+	Environment            string
+	Address                string
+	DatabaseURL            string
+	DatabaseConnectTimeout time.Duration
+	ShutdownTimeout        time.Duration
+	LogLevel               string
+	MasterKey              string
+	BootstrapToken         string
+	AutoMigrate            bool
+	SecureCookies          bool
+	PublicURL              string
+	SelfHostedEnabled      bool
+	SSHCloudEnabled        bool
+	LocalProcessEnabled    bool
+	// AutoDLFlex lets an autodl-train process accept run_flex_training.
+	// It is rejected on the full edition.
+	AutoDLFlex               bool
 	SkipPassword             bool
 	SchedulerEnabled         bool
 	GlobalConcurrency        int
@@ -152,8 +155,16 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	autoDLFlex, err := boolOrDefault("GEMCP_AUTODL_FLEX", false)
+	if err != nil {
+		return Config{}, err
+	}
+	if autoDLFlex && !parsedEdition.IsAutoDLTrain() {
+		return Config{}, fmt.Errorf("GEMCP_AUTODL_FLEX=true requires GEMCP_EDITION=autodl-train")
+	}
 	cfg := Config{
 		Edition:                  parsedEdition,
+		AutoDLFlex:               autoDLFlex,
 		Environment:              environment,
 		Address:                  envOrDefault("GEMCP_ADDRESS", ":8080"),
 		DatabaseURL:              envOrDefault("GEMCP_DATABASE_URL", defaultDatabaseURL),

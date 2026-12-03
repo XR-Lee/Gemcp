@@ -12,7 +12,9 @@ Set `GEMCP_EDITION=autodl-train` and restart `gemcp serve` and `gemcp watchdog`.
 
 ## What you confirm
 
-The spend gate is unchanged: every prepared proposal requires per-experiment Owner confirmation of the exact digest, covering repository, full commit, command, AutoDL backend, GPU count, and worst-case milli-CNY reservation. There is no standing approval.
+The spend gate is unchanged: every prepared proposal requires per-experiment Owner confirmation of the exact digest, covering repository, full commit, command, AutoDL backend, GPU count, and worst-case milli-CNY reservation.
+
+Optional flex mode is the one standing authorization. Set `GEMCP_AUTODL_FLEX=true` as well as `GEMCP_EDITION=autodl-train`, then restart. On an Agent Token, `PUT /api/v1/projects/{project}/agent-tokens/{token}/flex-lease` stores per-run and period milli-CNY caps, a worst-case milli-CNY per GPU-hour, allowed GPU names, allowed image UUIDs, and an expiry. Those caps cannot exceed the Project per-run cap or monthly budget. A `run_flex_training` call inside the lease is confirmed by the server and still reserves budget. Anything outside the lease is returned as a proposal and still needs the exact digest. Delete the lease to turn auto-confirm off. `GEMCP_AUTODL_FLEX` is rejected on the full edition.
 
 The console home is Training jobs, not the research Graph. Provider, budget, Agents, diagnostics, and alerts stay in the Lab. Research, Nodes, and image bake are not in this edition.
 

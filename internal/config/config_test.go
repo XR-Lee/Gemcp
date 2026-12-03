@@ -19,6 +19,7 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("GEMCP_SSH_CLOUD_ENABLED", "")
 	t.Setenv("GEMCP_DEV_SKIP_PASSWORD", "")
 	t.Setenv("GEMCP_EDITION", "")
+	t.Setenv("GEMCP_AUTODL_FLEX", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -74,6 +75,25 @@ func TestAutoDLTrainEditionDisablesOtherBackends(t *testing.T) {
 	t.Setenv("GEMCP_EDITION", "lite")
 	if _, err := Load(); err == nil {
 		t.Fatal("Load() accepted an unknown GEMCP_EDITION")
+	}
+}
+
+func TestAutoDLFlexRequiresTheTrainingEdition(t *testing.T) {
+	t.Setenv("GEMCP_ENV", "production")
+	t.Setenv("GEMCP_EDITION", "full")
+	t.Setenv("GEMCP_AUTODL_FLEX", "true")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() accepted flex mode on the full edition")
+	}
+	t.Setenv("GEMCP_EDITION", "autodl-train")
+	t.Setenv("GEMCP_SSH_CLOUD_ENABLED", "true")
+	t.Setenv("GEMCP_LOCAL_PROCESS_ENABLED", "true")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AutoDLFlex || cfg.SSHCloudEnabled || cfg.LocalProcessEnabled {
+		t.Fatalf("flex config = %+v", cfg)
 	}
 }
 

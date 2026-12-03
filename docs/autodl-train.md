@@ -15,6 +15,38 @@ GEMCP_EDITION=autodl-train ./bin/gemcp watchdog
 
 Restart both processes after changing the variable. `GET /api/v1/version` returns `"edition":"autodl-train"`. The Owner console opens on Training jobs. `/docs/agent-mcp.md` and `get_usage_guide` serve the training guide instead of the research Graph guide.
 
+### Flex mode
+
+`submit_experiment` is not a flex path. It still requires a registered repository, an approved environment, and a resource profile, and it still waits on a Study when one is active. Named workloads and one-shot saves also start from a repository that is already registered. There is no standing approval on the full edition.
+
+`GEMCP_AUTODL_FLEX=true` is accepted only together with `GEMCP_EDITION=autodl-train`. Restart `serve` and `watchdog`. The new MCP tool is `run_flex_training`. It is absent when flex is off.
+
+An Agent Token with `submit` can pass a GitHub URL, a ref, argv, an image UUID, a GPU name and count, a Public Elastic region (or Private Cloud), and an optional `/root/autodl-fs/` dataset path. Gemcp records the repository, environment, GPU profile, and dataset binding itself. The token's Project, created at first-run, is still the budget boundary. Flex does not create a Project, a Provider account, or a Study.
+
+A public GitHub repository is activated immediately. A private one returns its deploy public key and does not spend until that key or a write-only HTTPS token is installed.
+
+Auto-confirm is a lease on the Agent Token, not a property of the tool:
+
+```http
+PUT /api/v1/projects/{project}/agent-tokens/{token}/flex-lease
+```
+
+```json
+{
+  "per_run_milli": 5000,
+  "period_milli": 100000,
+  "price_to_milli": 3600,
+  "max_gpu_num": 1,
+  "gpu_names": ["RTX 4090"],
+  "image_uuids": ["image-0123abcd"],
+  "expires_at": "2026-12-31T00:00:00Z"
+}
+```
+
+`per_run_milli` cannot exceed the Project per-run cap. `period_milli` cannot exceed the monthly budget. `price_to_milli` is the Owner's worst-case milli-CNY per GPU-hour; the Agent cannot lower it to shrink the reservation. A run inside the lease, the image list, the GPU list, and both caps is submitted by the server. The budget reservation, audit event `flex.auto_confirmed`, emergency stop, and secret box stay on the existing path. A run outside the lease comes back as a proposal and still needs the exact digest. `DELETE` the same path to clear the lease. With no lease, flex still records the rows and never spends.
+
+An inline or uploaded entrypoint is not part of this switch. The Runner still fetches a Git archive.
+
 ### What stays
 
 - AutoDL Provider configuration for Private Cloud (`https://private.autodl.com`) and Public Elastic (`https://api.autodl.com`).
@@ -58,6 +90,14 @@ GEMCP_EDITION=autodl-train ./bin/gemcp watchdog
 ```
 
 改完变量后重启这两个进程。`GET /api/v1/version` 返回 `"edition":"autodl-train"`。Owner 控制台打开就是训练作业。`/docs/agent-mcp.md` 和 `get_usage_guide` 提供训练指南，而不是研究 Graph 指南。
+
+### 弹性提交
+
+`submit_experiment` 不是弹性路径。它仍然要求仓库、环境和资源档案已经存在。完整版本没有长期授权。
+
+只有 `GEMCP_EDITION=autodl-train` 时才能再设 `GEMCP_AUTODL_FLEX=true`。重启后才会出现 MCP 工具 `run_flex_training`。Agent 传入 GitHub URL、ref、argv、镜像 UUID、GPU 名称和数量、公有弹性区域，以及可选的 `/root/autodl-fs/` 数据集路径。Gemcp 自己写下仓库、环境、GPU 档案和数据集绑定。Token 所属的 Project 仍是预算边界。公开仓库会立即激活；私有仓库只返回 Deploy Key 公钥，装上之前不会花钱。
+
+自动确认是 Agent Token 上的租约，用 `PUT /api/v1/projects/{project}/agent-tokens/{token}/flex-lease` 写入。单次上限不能超过 Project 的单次上限，周期上限不能超过月度预算。`price_to_milli` 是 Owner 认定的每 GPU 小时最坏毫元，Agent 不能把它改小来缩小预留。租约覆盖的运行由服务端提交，预算预留、审计 `flex.auto_confirmed`、紧急停止和秘密盒都还在。超出租约的运行退回提案，仍要确认精确 digest。没有租约时，flex 只登记记录，不会花钱。内联或上传的入口程序不在这次改动里，Runner 仍然拉取 Git 归档。
 
 ### 还在
 

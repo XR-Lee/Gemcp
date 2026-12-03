@@ -112,7 +112,7 @@ Provider Token、节点凭据和审计留在单独的 **Lab** 层。Agent 拿不
 
 ## AutoDL 训练精简版
 
-`GEMCP_EDITION=autodl-train` 仍是这个二进制，但会收起研究 Graph，以及本地 CPU、Cloud SSH 和自建节点。留下的是 AutoDL 私有云 / 公有弹性：准备、确认精确 digest、提交、状态、日志、产物和停止。不设置或设为 `full`，就是上面描述的控制面。见 [AutoDL 训练精简版](docs/autodl-train.md)。
+`GEMCP_EDITION=autodl-train` 仍是这个二进制，但会收起研究 Graph，以及本地 CPU、Cloud SSH 和自建节点。留下的是 AutoDL 私有云 / 公有弹性：准备、确认精确 digest、提交、状态、日志、产物和停止。在这个版本上再设 `GEMCP_AUTODL_FLEX=true`，Agent Token 可以用 GitHub URL、argv、镜像和 GPU 直接提交；落在该 Token 的 Owner 租约里的运行会自动确认，Project 预算上限仍然有效。不设置或设为 `full`，就是上面描述的控制面。见 [AutoDL 训练精简版](docs/autodl-train.md)。
 
 ```text
 你  --HTTPS Web-->  Gemcp  --MCP-->  编码 Agent
