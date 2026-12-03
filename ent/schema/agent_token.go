@@ -22,6 +22,9 @@ func (AgentToken) Fields() []ent.Field {
 		field.Enum("status").Values("active", "revoked").Default("active"),
 		field.Time("expires_at").Optional().Nillable(),
 		field.Time("last_used_at").Optional().Nillable(),
+		// flex_lease is the Owner standing authorization used only by
+		// GEMCP_EDITION=autodl-train with GEMCP_AUTODL_FLEX=true.
+		field.JSON("flex_lease", map[string]any{}).Optional(),
 	}
 }
 

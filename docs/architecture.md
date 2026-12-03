@@ -2,6 +2,8 @@
 
 Status: current as of **v0.20.0** on `main`. Shared words stay in [Hypothesis–experiment Graph contract](graph-contract.md). The interactive companion (roles, Graph, paid loop, package map) is [framework-map.html](framework-map.html), a Chinese diagram that opens with an English notice. English index: [framework-map.md](framework-map.md). Open the HTML file in a browser; the control plane does not serve it.
 
+`GEMCP_EDITION=autodl-train` is a runtime door on this same process, not a second architecture. It shelves the research packages' MCP tools and Owner routes, and it refuses local CPU, Cloud SSH, and self-hosted dispatch. See [AutoDL training edition](autodl-train.md).
+
 ## Maps
 
 ### System context

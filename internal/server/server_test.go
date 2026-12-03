@@ -5,10 +5,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/XR-Lee/Gemcp/internal/buildinfo"
 	"github.com/XR-Lee/Gemcp/internal/config"
+	"github.com/XR-Lee/Gemcp/internal/edition"
 )
 
 type fakeDatabase struct{ err error }
@@ -192,6 +194,53 @@ func TestDiagnosticEndpointsRequireOwnerSession(t *testing.T) {
 		if got := response.Header().Get("Cache-Control"); got != "no-store" {
 			t.Fatalf("%s %s Cache-Control=%q", test.method, test.path, got)
 		}
+	}
+}
+
+func TestAutoDLTrainEditionShelvesResearchAndOtherBackends(t *testing.T) {
+	handler := New(Dependencies{
+		Config: config.Config{
+			Environment: "test", Address: ":0", PublicURL: "https://gemcp.example.com",
+			Edition: edition.AutoDLTrain,
+		},
+		Build: buildinfo.New("test", "abc123", "now"),
+		DB:    fakeDatabase{},
+	}).Handler
+	for _, path := range []string{
+		"/api/v1/projects/abc/research",
+		"/api/v1/projects/abc/experiment-catalog",
+		"/api/v1/nodes",
+		"/api/v1/node-enrollments",
+		"/api/v1/ssh-cloud-nodes",
+		"/api/v1/projects/abc/self-hosted-runtimes",
+		"/api/v1/projects/abc/image-bakes",
+		"/node/setup",
+	} {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
+		if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "EDITION_DISABLED") {
+			t.Fatalf("%s status=%d body=%s", path, response.Code, response.Body.String())
+		}
+	}
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/experiments", nil))
+	if response.Code == http.StatusNotFound && strings.Contains(response.Body.String(), "EDITION_DISABLED") {
+		t.Fatal("training experiment route was shelved")
+	}
+	version := httptest.NewRecorder()
+	handler.ServeHTTP(version, httptest.NewRequest(http.MethodGet, "/api/v1/version", nil))
+	if version.Code != http.StatusOK || !strings.Contains(version.Body.String(), `"edition":"autodl-train"`) {
+		t.Fatalf("version status=%d body=%s", version.Code, version.Body.String())
+	}
+	guide := httptest.NewRecorder()
+	handler.ServeHTTP(guide, httptest.NewRequest(http.MethodGet, "/docs/agent-mcp.md", nil))
+	if guide.Code != http.StatusOK || !strings.Contains(guide.Body.String(), "autodl-train") || strings.Contains(guide.Body.String(), "close_run") {
+		t.Fatalf("agent guide status=%d body=%s", guide.Code, guide.Body.String())
+	}
+	full := httptest.NewRecorder()
+	testServer(fakeDatabase{}).ServeHTTP(full, httptest.NewRequest(http.MethodGet, "/api/v1/projects/abc/research", nil))
+	if strings.Contains(full.Body.String(), "EDITION_DISABLED") {
+		t.Fatal("full edition shelved the research route")
 	}
 }
 

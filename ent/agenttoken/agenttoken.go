@@ -40,6 +40,8 @@ const (
 	FieldExpiresAt = "expires_at"
 	// FieldLastUsedAt holds the string denoting the last_used_at field in the database.
 	FieldLastUsedAt = "last_used_at"
+	// FieldFlexLease holds the string denoting the flex_lease field in the database.
+	FieldFlexLease = "flex_lease"
 	// EdgeProject holds the string denoting the project edge name in mutations.
 	EdgeProject = "project"
 	// EdgeExperiments holds the string denoting the experiments edge name in mutations.
@@ -149,6 +151,7 @@ var Columns = []string{
 	FieldStatus,
 	FieldExpiresAt,
 	FieldLastUsedAt,
+	FieldFlexLease,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

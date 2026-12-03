@@ -14,6 +14,7 @@ import (
 	"github.com/XR-Lee/Gemcp/ent/datasetbinding"
 	"github.com/XR-Lee/Gemcp/ent/project"
 	"github.com/XR-Lee/Gemcp/internal/agentauth"
+	"github.com/XR-Lee/Gemcp/internal/edition"
 	"github.com/XR-Lee/Gemcp/internal/validation"
 	"github.com/XR-Lee/Gemcp/internal/workspacecatalog"
 	"github.com/google/uuid"
@@ -76,12 +77,19 @@ type Service struct {
 	// submit-scope token register the modelnet40-mini fixture, and only then
 	// does registering it seed files onto the control-plane host.
 	localCPUFixture bool
+	// autodlOnly rejects Cloud SSH bindings in the autodl-train edition.
+	autodlOnly bool
 }
 
 type Option func(*Service)
 
 func WithLocalCPUFixture(enabled bool) Option {
 	return func(s *Service) { s.localCPUFixture = enabled }
+}
+
+// WithAutoDLOnly rejects ssh_cloud dataset bindings.
+func WithAutoDLOnly(enabled bool) Option {
+	return func(s *Service) { s.autodlOnly = enabled }
 }
 
 func NewService(client *ent.Client, options ...Option) *Service {
@@ -159,6 +167,9 @@ func (s *Service) register(ctx context.Context, tenantID, projectID int, project
 	backend, err := NormalizeBackend(input.Backend)
 	if err != nil {
 		return View{}, err
+	}
+	if s.autodlOnly && !edition.Edition(edition.AutoDLTrain).AllowsBackend(backend) {
+		return View{}, invalid("the autodl-train edition accepts only AutoDL Private Cloud and Public Elastic dataset bindings")
 	}
 	canonicalRoot, err := s.normalizeRegisterRoot(input.CanonicalRoot, backend)
 	if err != nil {

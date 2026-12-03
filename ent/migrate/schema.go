@@ -72,6 +72,7 @@ var (
 		{Name: "status", Type: field.TypeEnum, Enums: []string{"active", "revoked"}, Default: "active"},
 		{Name: "expires_at", Type: field.TypeTime, Nullable: true},
 		{Name: "last_used_at", Type: field.TypeTime, Nullable: true},
+		{Name: "flex_lease", Type: field.TypeJSON, Nullable: true},
 		{Name: "project_id", Type: field.TypeInt},
 	}
 	// AgentTokensTable holds the schema information for the "agent_tokens" table.
@@ -82,7 +83,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "agent_tokens_projects_agent_tokens",
-				Columns:    []*schema.Column{AgentTokensColumns[12]},
+				Columns:    []*schema.Column{AgentTokensColumns[13]},
 				RefColumns: []*schema.Column{ProjectsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -96,7 +97,7 @@ var (
 			{
 				Name:    "agenttoken_project_id_status",
 				Unique:  false,
-				Columns: []*schema.Column{AgentTokensColumns[12], AgentTokensColumns[9]},
+				Columns: []*schema.Column{AgentTokensColumns[13], AgentTokensColumns[9]},
 			},
 		},
 	}

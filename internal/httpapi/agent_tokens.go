@@ -7,6 +7,7 @@ import (
 
 	"github.com/XR-Lee/Gemcp/ent"
 	"github.com/XR-Lee/Gemcp/internal/agentaccess"
+	"github.com/XR-Lee/Gemcp/internal/flex"
 	"github.com/gin-gonic/gin"
 )
 
@@ -123,6 +124,37 @@ func (h *AgentTokenHandlers) Revoke(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Revoke(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("tokenID"))
+	if err != nil {
+		h.writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": result})
+}
+
+func (h *AgentTokenHandlers) SetFlexLease(c *gin.Context) {
+	principal, ok := ownerPrincipal(c)
+	if !ok {
+		return
+	}
+	var input flex.Lease
+	if err := c.ShouldBindJSON(&input); err != nil {
+		writeError(c, http.StatusBadRequest, "INVALID_JSON", "request body must be valid JSON")
+		return
+	}
+	result, err := h.service.SetFlexLease(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("tokenID"), input)
+	if err != nil {
+		h.writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": result})
+}
+
+func (h *AgentTokenHandlers) ClearFlexLease(c *gin.Context) {
+	principal, ok := ownerPrincipal(c)
+	if !ok {
+		return
+	}
+	result, err := h.service.ClearFlexLease(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("tokenID"))
 	if err != nil {
 		h.writeError(c, err)
 		return

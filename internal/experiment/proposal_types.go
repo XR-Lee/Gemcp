@@ -63,6 +63,14 @@ type ProposalConfig struct {
 	SSHCloudEnabled   bool
 	NodeStaleAfter    time.Duration
 	Lifetime          time.Duration
+	// AutoDLOnly rejects every backend except AutoDL Private Cloud and
+	// Public Elastic. ResearchShelved skips the Graph origin and result bind.
+	// Both are set together for GEMCP_EDITION=autodl-train.
+	AutoDLOnly      bool
+	ResearchShelved bool
+	// FlexDatasetOptional turns a missing dataset binding into a warning for
+	// smoke, probe, and train. Provision still requires a binding.
+	FlexDatasetOptional bool
 }
 
 type PrepareInput struct {

@@ -15,7 +15,7 @@ import {
 } from '../api'
 import { localizedState, useI18n } from '../i18n'
 
-const props = defineProps<{ active: boolean; project: Project | null }>()
+const props = defineProps<{ active: boolean; project: Project | null; allowSelfHosted?: boolean }>()
 const emit = defineEmits<{ unauthorized: [] }>()
 const { languageTag, locale, t } = useI18n()
 
@@ -411,7 +411,7 @@ onUnmounted(() => {
           <div class="segmented-control">
             <button type="button" :class="{ active: form.backend === 'autodl_private' }" @click="form.backend = 'autodl_private'">AutoDL Private</button>
             <button type="button" :class="{ active: form.backend === 'autodl_elastic' }" @click="form.backend = 'autodl_elastic'">AutoDL Public</button>
-            <button type="button" :class="{ active: form.backend === 'self_hosted' }" @click="form.backend = 'self_hosted'">{{ t('Self-hosted', '自托管') }}</button>
+            <button v-if="props.allowSelfHosted !== false" type="button" :class="{ active: form.backend === 'self_hosted' }" @click="form.backend = 'self_hosted'">{{ t('Self-hosted', '自托管') }}</button>
           </div>
         </fieldset>
         <label>{{ t('Suite', '测试套件') }}

@@ -48,7 +48,7 @@ Provider Token、节点凭据和审计留在单独的 **Lab** 层。Agent 拿不
 
 ## 五分钟本地跑起来（笔记本，不用 GPU）
 
-需要：Go 1.21+（`go.mod` 钉的是 1.26.10，会自动拉官方工具链）、Node.js 22+、本机 `127.0.0.1:5432` 上的 PostgreSQL 16+、GNU `make` 和 Python 3。Debian/Ubuntu 源里的 Go 和 PostgreSQL 够用来引导。
+需要：Go 1.21+（`go.mod` 钉的是 1.26.11，会自动拉官方工具链）、Node.js 22+、本机 `127.0.0.1:5432` 上的 PostgreSQL 16+、GNU `make` 和 Python 3。Debian/Ubuntu 源里的 Go 和 PostgreSQL 够用来引导。
 
 ```bash
 ./scripts/bootstrap-local.sh
@@ -110,6 +110,10 @@ Provider Token、节点凭据和审计留在单独的 **Lab** 层。Agent 拿不
 
 付费 AutoDL 需要能从外网访问的 HTTPS `GEMCP_PUBLIC_URL`，并且打开调度器。Cloud SSH 要到 `GEMCP_SSH_CLOUD_ENABLED=true` 才会启用。细节：[自建节点](docs/self-hosted-nodes.md)、[Cloud SSH](docs/ssh-cloud-nodes.md)、[Provider](docs/provider-operations.md)。
 
+## AutoDL 训练精简版
+
+`GEMCP_EDITION=autodl-train` 仍是这个二进制，但会收起研究 Graph，以及本地 CPU、Cloud SSH 和自建节点。留下的是 AutoDL 私有云 / 公有弹性：准备、确认精确 digest、提交、状态、日志、产物和停止。在这个版本上再设 `GEMCP_AUTODL_FLEX=true`，Agent Token 可以用 GitHub URL、argv、镜像和 GPU 直接提交；落在该 Token 的 Owner 租约里的运行会自动确认，Project 预算上限仍然有效。不设置或设为 `full`，就是上面描述的控制面。见 [AutoDL 训练精简版](docs/autodl-train.md)。
+
 ```text
 你  --HTTPS Web-->  Gemcp  --MCP-->  编码 Agent
                       |
@@ -139,6 +143,7 @@ Vue 控制台嵌在 Go 发布二进制里。不需要 Redis、Kubernetes，也�
 | 走一遍控制台 | [docs/web-console.md](docs/web-console.md) · [docs/research-workbench.md](docs/research-workbench.md) |
 | 测一个 checkout | [docs/tester-brief.zh.md](docs/tester-brief.zh.md) |
 | 衡量 Agent 通过 Gemcp 做研究的质量 | [docs/research-bench.md](docs/research-bench.md)（英文） |
+| 只跑 AutoDL 训练作业 | [docs/autodl-train.md](docs/autodl-train.md) |
 | Compose 部署 | [deploy/README.md](deploy/README.md) |
 | 看发了什么 | [docs/releases.md](docs/releases.md) · [docs/roadmap.md](docs/roadmap.md) |
 

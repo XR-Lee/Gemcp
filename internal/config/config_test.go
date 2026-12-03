@@ -18,6 +18,8 @@ func TestLoadDefaults(t *testing.T) {
 	t.Setenv("GEMCP_LOCAL_PROCESS_ENABLED", "")
 	t.Setenv("GEMCP_SSH_CLOUD_ENABLED", "")
 	t.Setenv("GEMCP_DEV_SKIP_PASSWORD", "")
+	t.Setenv("GEMCP_EDITION", "")
+	t.Setenv("GEMCP_AUTODL_FLEX", "")
 
 	cfg, err := Load()
 	if err != nil {
@@ -43,6 +45,55 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if !cfg.SkipPassword {
 		t.Fatal("development SkipPassword defaulted to false")
+	}
+	if cfg.Edition.String() != "full" || cfg.Edition.IsAutoDLTrain() {
+		t.Fatalf("default edition = %q", cfg.Edition)
+	}
+}
+
+func TestAutoDLTrainEditionDisablesOtherBackends(t *testing.T) {
+	t.Setenv("GEMCP_ENV", "development")
+	t.Setenv("GEMCP_EDITION", "autodl-train")
+	t.Setenv("GEMCP_SSH_CLOUD_ENABLED", "true")
+	t.Setenv("GEMCP_LOCAL_PROCESS_ENABLED", "true")
+	t.Setenv("GEMCP_SELF_HOSTED_ENABLED", "true")
+	t.Setenv("GEMCP_PUBLIC_URL", "")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Edition.IsAutoDLTrain() {
+		t.Fatalf("edition = %q", cfg.Edition)
+	}
+	if cfg.SSHCloudEnabled || cfg.LocalProcessEnabled || cfg.SelfHostedEnabled {
+		t.Fatalf("autodl-train left another backend enabled: %+v", cfg)
+	}
+	if !cfg.SchedulerEnabled {
+		t.Fatal("autodl-train cleared the development scheduler default")
+	}
+
+	t.Setenv("GEMCP_EDITION", "lite")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() accepted an unknown GEMCP_EDITION")
+	}
+}
+
+func TestAutoDLFlexRequiresTheTrainingEdition(t *testing.T) {
+	t.Setenv("GEMCP_ENV", "production")
+	t.Setenv("GEMCP_EDITION", "full")
+	t.Setenv("GEMCP_AUTODL_FLEX", "true")
+	if _, err := Load(); err == nil {
+		t.Fatal("Load() accepted flex mode on the full edition")
+	}
+	t.Setenv("GEMCP_EDITION", "autodl-train")
+	t.Setenv("GEMCP_SSH_CLOUD_ENABLED", "true")
+	t.Setenv("GEMCP_LOCAL_PROCESS_ENABLED", "true")
+	cfg, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.AutoDLFlex || cfg.SSHCloudEnabled || cfg.LocalProcessEnabled {
+		t.Fatalf("flex config = %+v", cfg)
 	}
 }
 
