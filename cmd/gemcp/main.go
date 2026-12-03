@@ -81,6 +81,10 @@ func runServer() error {
 		return fmt.Errorf("load config: %w", err)
 	}
 	configureLogger(cfg.LogLevel)
+	slog.Info("gemcp edition", "edition", cfg.Edition.String())
+	if cfg.Edition.IsAutoDLTrain() {
+		slog.Info("autodl-train edition: research Graph, local CPU, Cloud SSH, and self-hosted nodes are disabled")
+	}
 	secretBox, err := secrets.New(cfg.MasterKey)
 	if err != nil {
 		return fmt.Errorf("load master key: %w", err)

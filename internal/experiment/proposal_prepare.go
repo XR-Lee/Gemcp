@@ -30,6 +30,7 @@ import (
 	"github.com/XR-Lee/Gemcp/ent/workspacedataset"
 	"github.com/XR-Lee/Gemcp/internal/agentauth"
 	"github.com/XR-Lee/Gemcp/internal/datasetcatalog"
+	"github.com/XR-Lee/Gemcp/internal/edition"
 	"github.com/XR-Lee/Gemcp/internal/executioncmd"
 	"github.com/XR-Lee/Gemcp/internal/nodeprotocol"
 	"github.com/XR-Lee/Gemcp/internal/provider"
@@ -753,6 +754,9 @@ func (s *Service) proposalChecks(ctx context.Context, resolved proposalResolved)
 	checks := []ProposalCheck{}
 	add := func(id, status, summary, detail string) {
 		checks = append(checks, ProposalCheck{ID: id, Status: status, Summary: summary, Detail: detail})
+	}
+	if s.proposalConfig.AutoDLOnly && resolved.profile != nil && !edition.Edition(edition.AutoDLTrain).AllowsBackend(string(resolved.profile.Backend)) {
+		add("edition", ProposalCheckFail, "This edition schedules only AutoDL", "Private Cloud and Public Elastic are the only backends. Local CPU, Cloud SSH, and Self-hosted nodes are disabled.")
 	}
 	status, err := s.runtimeReader.Status(ctx)
 	if err != nil {

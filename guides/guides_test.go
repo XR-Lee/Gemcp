@@ -32,6 +32,28 @@ func TestEmbeddedGuidesContainSafetyWorkflow(t *testing.T) {
 	}
 }
 
+func TestAutoDLTrainGuidesStayOnTheTrainingJob(t *testing.T) {
+	agent := AutoDLTrainAgent()
+	owner := AutoDLTrainOwner()
+	for name, guide := range map[string]string{"agent": agent, "owner": owner} {
+		if !strings.Contains(guide, "autodl-train") {
+			t.Fatalf("%s guide does not name the edition", name)
+		}
+		if strings.Contains(guide, "gmc_") || strings.Contains(guide, "Bearer gmc") {
+			t.Fatalf("%s guide contains a token-shaped example", name)
+		}
+		if strings.Contains(guide, "close_run") || strings.Contains(guide, "get_next_actions") {
+			t.Fatalf("%s guide names a shelved research tool", name)
+		}
+	}
+	if !strings.Contains(agent, "confirmation digest") || !strings.Contains(agent, "Never call `submit_prepared_experiment` until the Owner explicitly confirms that digest") {
+		t.Fatal("AutoDL training Agent guide omits the exact-digest approval boundary")
+	}
+	if !strings.Contains(owner, "GEMCP_EDITION=autodl-train") || !strings.Contains(owner, "every prepared proposal requires per-experiment Owner confirmation of the exact digest") {
+		t.Fatal("AutoDL training Owner guide omits the edition switch or the exact-digest approval boundary")
+	}
+}
+
 func TestPiSetupAssetsUseTrustedRenderedOrigin(t *testing.T) {
 	origin := "https://gemcp.example.com"
 	setup := PiSetup(origin)

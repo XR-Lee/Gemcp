@@ -22,6 +22,12 @@ func (s *Service) resolveGraphOrigin(ctx context.Context, principal agentauth.Pr
 	if expectedMetric != "" && !proposalMetricPattern.MatchString(expectedMetric) {
 		return "", "", &ValidationError{Message: "expected_metric must use letters, numbers, dots, underscores, or hyphens"}
 	}
+	if s.proposalConfig.ResearchShelved {
+		if fromNodeID != "" {
+			return "", "", &ValidationError{Message: "from_node_id is disabled in the autodl-train edition; the research Graph is shelved"}
+		}
+		return "", expectedMetric, nil
+	}
 	hasStudy, err := s.client.Study.Query().Where(
 		study.ProjectIDEQ(principal.ProjectID), study.StatusEQ(study.StatusActive),
 	).Exist(ctx)
@@ -178,7 +184,7 @@ func proposalStoredProjectSnapshot(resolved proposalResolved) map[string]any {
 }
 
 func (s *Service) bindPreparedGraph(ctx context.Context, principal agentauth.Principal, snapshot map[string]any, result SubmitPreparedResult) (SubmitPreparedResult, error) {
-	if s.graphBinder == nil {
+	if s.proposalConfig.ResearchShelved || s.graphBinder == nil {
 		return result, nil
 	}
 	fromNodeID := snapshotString(snapshot, "from_node_id")

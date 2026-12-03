@@ -63,6 +63,11 @@ type ProposalConfig struct {
 	SSHCloudEnabled   bool
 	NodeStaleAfter    time.Duration
 	Lifetime          time.Duration
+	// AutoDLOnly rejects every backend except AutoDL Private Cloud and
+	// Public Elastic. ResearchShelved skips the Graph origin and result bind.
+	// Both are set together for GEMCP_EDITION=autodl-train.
+	AutoDLOnly      bool
+	ResearchShelved bool
 }
 
 type PrepareInput struct {

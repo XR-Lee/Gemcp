@@ -24,6 +24,7 @@ import (
 	"github.com/XR-Lee/Gemcp/ent/study"
 	"github.com/XR-Lee/Gemcp/internal/agentauth"
 	"github.com/XR-Lee/Gemcp/internal/datasetcatalog"
+	"github.com/XR-Lee/Gemcp/internal/edition"
 	gitrepository "github.com/XR-Lee/Gemcp/internal/repository"
 	"github.com/XR-Lee/Gemcp/internal/research"
 	"github.com/XR-Lee/Gemcp/internal/secrets"
@@ -178,7 +179,7 @@ func (s *Service) Submit(ctx context.Context, principal agentauth.Principal, inp
 	if err != nil {
 		return result, err
 	}
-	if hasStudy {
+	if hasStudy && !s.proposalConfig.ResearchShelved {
 		return result, &ValidationError{Message: "submit_experiment cannot skip the Study and hypothesis; use prepare_experiment with from_node_id"}
 	}
 
@@ -255,6 +256,9 @@ func (s *Service) createSubmission(ctx context.Context, principal agentauth.Prin
 	}
 	if string(environmentRecord.Backend) != string(profileRecord.Backend) {
 		return result, &ValidationError{Message: "environment and resource profile must use the same backend"}
+	}
+	if s.proposalConfig.AutoDLOnly && !edition.Edition(edition.AutoDLTrain).AllowsBackend(string(profileRecord.Backend)) {
+		return result, &ValidationError{Message: "the autodl-train edition schedules only AutoDL Private Cloud and Public Elastic"}
 	}
 	runtimeSeconds := input.MaxRuntimeSeconds
 	if runtimeSeconds == 0 {

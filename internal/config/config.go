@@ -9,11 +9,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/XR-Lee/Gemcp/internal/edition"
 )
 
 const defaultDatabaseURL = "postgres://gemcp:gemcp@localhost:5432/gemcp?sslmode=disable"
 
 type Config struct {
+	Edition                  edition.Edition
 	Environment              string
 	Address                  string
 	DatabaseURL              string
@@ -145,7 +148,12 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	parsedEdition, err := edition.Parse(os.Getenv("GEMCP_EDITION"))
+	if err != nil {
+		return Config{}, err
+	}
 	cfg := Config{
+		Edition:                  parsedEdition,
 		Environment:              environment,
 		Address:                  envOrDefault("GEMCP_ADDRESS", ":8080"),
 		DatabaseURL:              envOrDefault("GEMCP_DATABASE_URL", defaultDatabaseURL),
@@ -174,6 +182,13 @@ func Load() (Config, error) {
 		WatchdogLeaseDuration:    watchdogLeaseDuration,
 		WatchdogBatchSize:        watchdogBatchSize,
 		NotificationPollInterval: notificationPollInterval,
+	}
+	// The AutoDL training edition never schedules the other backends, even
+	// when a copied development environment turns their flags on.
+	if cfg.Edition.IsAutoDLTrain() {
+		cfg.SelfHostedEnabled = false
+		cfg.SSHCloudEnabled = false
+		cfg.LocalProcessEnabled = false
 	}
 
 	if !strings.HasPrefix(cfg.Address, ":") && !strings.Contains(cfg.Address, ":") {
