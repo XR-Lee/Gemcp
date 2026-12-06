@@ -50,7 +50,7 @@ Provider tokens, node credentials, and audit stay in a separate **Lab** layer. A
 
 ## Quick start (laptop, no GPU)
 
-You need a Go 1.21+ command (the `go.mod` pin is 1.26.10 and will download that toolchain), Node.js 22+, PostgreSQL 16+ on `127.0.0.1:5432`, GNU `make`, and Python 3. Debian/Ubuntu apt Go and PostgreSQL are enough to bootstrap.
+You need a Go 1.21+ command (the `go.mod` pin is 1.26.11 and will download that toolchain), Node.js 22+, PostgreSQL 16+ on `127.0.0.1:5432`, GNU `make`, and Python 3. Debian/Ubuntu apt Go and PostgreSQL are enough to bootstrap.
 
 ```bash
 ./scripts/bootstrap-local.sh

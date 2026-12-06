@@ -37,6 +37,9 @@
   },
   "overrides": {
     "brace-expansion": "5.0.12",
+    "cross-spawn": "7.1.2",
+    "glob": "14.0.7",
+    "minimatch": "11.0.10",
     "source-map-js": "1.2.2",
     "undici": "7.30.1"
   }
