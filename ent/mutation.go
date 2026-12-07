@@ -1403,6 +1403,7 @@ type AgentTokenMutation struct {
 	status                         *agenttoken.Status
 	expires_at                     *time.Time
 	last_used_at                   *time.Time
+	flex_lease                     *map[string]interface{}
 	clearedFields                  map[string]struct{}
 	project                        *int
 	clearedproject                 bool
@@ -2009,6 +2010,55 @@ func (m *AgentTokenMutation) ResetLastUsedAt() {
 	delete(m.clearedFields, agenttoken.FieldLastUsedAt)
 }
 
+// SetFlexLease sets the "flex_lease" field.
+func (m *AgentTokenMutation) SetFlexLease(value map[string]interface{}) {
+	m.flex_lease = &value
+}
+
+// FlexLease returns the value of the "flex_lease" field in the mutation.
+func (m *AgentTokenMutation) FlexLease() (r map[string]interface{}, exists bool) {
+	v := m.flex_lease
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldFlexLease returns the old "flex_lease" field's value of the AgentToken entity.
+// If the AgentToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AgentTokenMutation) OldFlexLease(ctx context.Context) (v map[string]interface{}, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldFlexLease is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldFlexLease requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldFlexLease: %w", err)
+	}
+	return oldValue.FlexLease, nil
+}
+
+// ClearFlexLease clears the value of the "flex_lease" field.
+func (m *AgentTokenMutation) ClearFlexLease() {
+	m.flex_lease = nil
+	m.clearedFields[agenttoken.FieldFlexLease] = struct{}{}
+}
+
+// FlexLeaseCleared returns if the "flex_lease" field was cleared in this mutation.
+func (m *AgentTokenMutation) FlexLeaseCleared() bool {
+	_, ok := m.clearedFields[agenttoken.FieldFlexLease]
+	return ok
+}
+
+// ResetFlexLease resets all changes to the "flex_lease" field.
+func (m *AgentTokenMutation) ResetFlexLease() {
+	m.flex_lease = nil
+	delete(m.clearedFields, agenttoken.FieldFlexLease)
+}
+
 // ClearProject clears the "project" edge to the Project entity.
 func (m *AgentTokenMutation) ClearProject() {
 	m.clearedproject = true
@@ -2556,7 +2606,7 @@ func (m *AgentTokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AgentTokenMutation) Fields() []string {
-	fields := make([]string, 0, 12)
+	fields := make([]string, 0, 13)
 	if m.public_id != nil {
 		fields = append(fields, agenttoken.FieldPublicID)
 	}
@@ -2593,6 +2643,9 @@ func (m *AgentTokenMutation) Fields() []string {
 	if m.last_used_at != nil {
 		fields = append(fields, agenttoken.FieldLastUsedAt)
 	}
+	if m.flex_lease != nil {
+		fields = append(fields, agenttoken.FieldFlexLease)
+	}
 	return fields
 }
 
@@ -2625,6 +2678,8 @@ func (m *AgentTokenMutation) Field(name string) (ent.Value, bool) {
 		return m.ExpiresAt()
 	case agenttoken.FieldLastUsedAt:
 		return m.LastUsedAt()
+	case agenttoken.FieldFlexLease:
+		return m.FlexLease()
 	}
 	return nil, false
 }
@@ -2658,6 +2713,8 @@ func (m *AgentTokenMutation) OldField(ctx context.Context, name string) (ent.Val
 		return m.OldExpiresAt(ctx)
 	case agenttoken.FieldLastUsedAt:
 		return m.OldLastUsedAt(ctx)
+	case agenttoken.FieldFlexLease:
+		return m.OldFlexLease(ctx)
 	}
 	return nil, fmt.Errorf("unknown AgentToken field %s", name)
 }
@@ -2751,6 +2808,13 @@ func (m *AgentTokenMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetLastUsedAt(v)
 		return nil
+	case agenttoken.FieldFlexLease:
+		v, ok := value.(map[string]interface{})
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetFlexLease(v)
+		return nil
 	}
 	return fmt.Errorf("unknown AgentToken field %s", name)
 }
@@ -2790,6 +2854,9 @@ func (m *AgentTokenMutation) ClearedFields() []string {
 	if m.FieldCleared(agenttoken.FieldLastUsedAt) {
 		fields = append(fields, agenttoken.FieldLastUsedAt)
 	}
+	if m.FieldCleared(agenttoken.FieldFlexLease) {
+		fields = append(fields, agenttoken.FieldFlexLease)
+	}
 	return fields
 }
 
@@ -2809,6 +2876,9 @@ func (m *AgentTokenMutation) ClearField(name string) error {
 		return nil
 	case agenttoken.FieldLastUsedAt:
 		m.ClearLastUsedAt()
+		return nil
+	case agenttoken.FieldFlexLease:
+		m.ClearFlexLease()
 		return nil
 	}
 	return fmt.Errorf("unknown AgentToken nullable field %s", name)
@@ -2853,6 +2923,9 @@ func (m *AgentTokenMutation) ResetField(name string) error {
 		return nil
 	case agenttoken.FieldLastUsedAt:
 		m.ResetLastUsedAt()
+		return nil
+	case agenttoken.FieldFlexLease:
+		m.ResetFlexLease()
 		return nil
 	}
 	return fmt.Errorf("unknown AgentToken field %s", name)

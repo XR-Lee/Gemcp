@@ -546,6 +546,16 @@ func LastUsedAtNotNil() predicate.AgentToken {
 	return predicate.AgentToken(sql.FieldNotNull(FieldLastUsedAt))
 }
 
+// FlexLeaseIsNil applies the IsNil predicate on the "flex_lease" field.
+func FlexLeaseIsNil() predicate.AgentToken {
+	return predicate.AgentToken(sql.FieldIsNull(FieldFlexLease))
+}
+
+// FlexLeaseNotNil applies the NotNil predicate on the "flex_lease" field.
+func FlexLeaseNotNil() predicate.AgentToken {
+	return predicate.AgentToken(sql.FieldNotNull(FieldFlexLease))
+}
+
 // HasProject applies the HasEdge predicate on the "project" edge.
 func HasProject() predicate.AgentToken {
 	return predicate.AgentToken(func(s *sql.Selector) {

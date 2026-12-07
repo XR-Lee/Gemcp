@@ -17,10 +17,12 @@ import (
 	"github.com/XR-Lee/Gemcp/internal/config"
 	"github.com/XR-Lee/Gemcp/internal/datasetcatalog"
 	"github.com/XR-Lee/Gemcp/internal/diagnostic"
+	"github.com/XR-Lee/Gemcp/internal/edition"
 	"github.com/XR-Lee/Gemcp/internal/environmentcatalog"
 	"github.com/XR-Lee/Gemcp/internal/execution"
 	"github.com/XR-Lee/Gemcp/internal/experiment"
 	"github.com/XR-Lee/Gemcp/internal/finance"
+	"github.com/XR-Lee/Gemcp/internal/flex"
 	"github.com/XR-Lee/Gemcp/internal/httpapi"
 	"github.com/XR-Lee/Gemcp/internal/imagebake"
 	"github.com/XR-Lee/Gemcp/internal/mcpserver"
@@ -60,14 +62,20 @@ func New(deps Dependencies) *http.Server {
 
 	router := gin.New()
 	_ = router.SetTrustedProxies(nil)
-	router.Use(gin.Recovery(), securityHeaders(), limitRequestBody(1<<20))
+	router.Use(gin.Recovery(), securityHeaders(), limitRequestBody(1<<20), shelveEditionRoutes(deps.Config.Edition))
 
 	router.GET("/healthz", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 	router.GET("/readyz", readinessHandler(deps.DB))
-	router.GET("/docs/agent-mcp.md", markdownGuide(guides.AgentMCP()))
-	router.GET("/docs/owner-mcp.md", markdownGuide(guides.OwnerMCP()))
+	agentGuide := guides.AgentMCP()
+	ownerGuide := guides.OwnerMCP()
+	if deps.Config.Edition.IsAutoDLTrain() {
+		agentGuide = guides.AutoDLTrainAgent()
+		ownerGuide = guides.AutoDLTrainOwner()
+	}
+	router.GET("/docs/agent-mcp.md", markdownGuide(agentGuide))
+	router.GET("/docs/owner-mcp.md", markdownGuide(ownerGuide))
 	router.GET("/agent/setup", markdownGuide(guides.PiSetup(deps.Config.PublicURL)))
 	router.GET("/agent/setup/install.mjs", staticGuide("text/javascript; charset=utf-8", guides.PiSetupInstaller(deps.Config.PublicURL)))
 	router.GET("/agent/setup/gemcp-tool.mjs", staticGuide("text/javascript; charset=utf-8", guides.GemcpTool()))
@@ -77,7 +85,7 @@ func New(deps Dependencies) *http.Server {
 	api.GET("/version", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"data": gin.H{
 			"name": deps.Build.Name, "version": deps.Build.Version, "commit": deps.Build.Commit, "built_at": deps.Build.BuiltAt,
-			"password_required": !deps.Config.SkipPassword,
+			"edition": deps.Config.Edition.String(), "password_required": !deps.Config.SkipPassword,
 		}})
 	})
 
@@ -116,7 +124,8 @@ func New(deps Dependencies) *http.Server {
 	projectHandlers := httpapi.NewProjectHandlers(deps.Ent)
 	protected.GET("/projects", projectHandlers.List)
 	protected.PATCH("/projects/:id", projectHandlers.Update)
-	datasetBindingHandlers := httpapi.NewDatasetBindingHandlers(datasetcatalog.NewService(deps.Ent, datasetcatalog.WithLocalCPUFixture(deps.Config.LocalProcessEnabled)))
+	datasetService := datasetcatalog.NewService(deps.Ent, datasetServiceOptions(deps.Config)...)
+	datasetBindingHandlers := httpapi.NewDatasetBindingHandlers(datasetService)
 	protected.GET("/projects/:id/dataset-bindings", datasetBindingHandlers.List)
 	protected.POST("/projects/:id/dataset-bindings", datasetBindingHandlers.Create)
 	protected.GET("/projects/:id/dataset-sources", datasetBindingHandlers.Sources)
@@ -127,6 +136,8 @@ func New(deps Dependencies) *http.Server {
 	protected.GET("/projects/:id/agent-tokens", agentTokenHandlers.List)
 	protected.POST("/projects/:id/agent-tokens", agentTokenHandlers.Issue)
 	protected.PATCH("/projects/:id/agent-tokens/:tokenID", agentTokenHandlers.UpdateScopes)
+	protected.PUT("/projects/:id/agent-tokens/:tokenID/flex-lease", agentTokenHandlers.SetFlexLease)
+	protected.DELETE("/projects/:id/agent-tokens/:tokenID/flex-lease", agentTokenHandlers.ClearFlexLease)
 	protected.DELETE("/projects/:id/agent-tokens/:tokenID", agentTokenHandlers.Revoke)
 	protected.POST("/projects/:id/agent-enrollments", agentTokenHandlers.IssueEnrollment)
 	protected.DELETE("/projects/:id/agent-enrollments/:enrollmentID", agentTokenHandlers.RevokeEnrollment)
@@ -184,13 +195,15 @@ func New(deps Dependencies) *http.Server {
 			experiment.ProposalConfig{
 				SourceMaxBytes: deps.Config.RunnerSourceMaxBytes, SelfHostedEnabled: deps.Config.SelfHostedEnabled,
 				SSHCloudEnabled: deps.Config.SSHCloudEnabled,
+				AutoDLOnly:      deps.Config.Edition.IsAutoDLTrain(), ResearchShelved: deps.Config.Edition.IsAutoDLTrain(),
+				FlexDatasetOptional: deps.Config.AutoDLFlex,
 			},
 		),
 	}
 	if deps.SSHCloud != nil {
 		experimentOptions = append(experimentOptions, experiment.WithSSHCloud(deps.SSHCloud))
 	}
-	experimentOptions = append(experimentOptions, experiment.WithLocalCPUDataset(datasetcatalog.NewService(deps.Ent, datasetcatalog.WithLocalCPUFixture(deps.Config.LocalProcessEnabled))))
+	experimentOptions = append(experimentOptions, experiment.WithLocalCPUDataset(datasetService))
 	experimentService := experiment.NewService(deps.Ent, deps.Secrets, repositoryService, experimentOptions...)
 	experimentHandlers := httpapi.NewExperimentHandlers(experimentService)
 	protected.GET("/experiments", experimentHandlers.List)
@@ -208,7 +221,9 @@ func New(deps Dependencies) *http.Server {
 	protected.GET("/projects/:id/agent-readiness", experimentHandlers.AgentReadiness)
 	protected.GET("/repositories/:id/readiness", experimentHandlers.RepositoryReadiness)
 	researchService := research.NewService(deps.Ent)
-	experimentService.SetGraphBinder(researchService)
+	if !deps.Config.Edition.IsAutoDLTrain() {
+		experimentService.SetGraphBinder(researchService)
+	}
 	researchHandlers := httpapi.NewResearchHandlers(researchService)
 	protected.GET("/projects/:id/research", researchHandlers.Get)
 	protected.PUT("/projects/:id/research", researchHandlers.Update)
@@ -237,10 +252,13 @@ func New(deps Dependencies) *http.Server {
 	protected.POST("/projects/:id/image-bakes/:bakeID/cancel", bakeHandlers.Cancel)
 
 	agentAuthService := agentauth.NewService(deps.Ent, deps.Secrets)
+	flexService := flex.New(deps.Config.AutoDLFlex, deps.Ent, deps.Secrets, repositoryService, environmentService, datasetService, experimentService)
 	mcpHandler := mcpserver.New(
 		agentAuthService, experimentService, deps.Build.Version, nil,
-		mcpserver.WithConfiguration(repositoryService, workspacecatalog.NewService(deps.Ent), datasetcatalog.NewService(deps.Ent, datasetcatalog.WithLocalCPUFixture(deps.Config.LocalProcessEnabled))),
+		mcpserver.WithConfiguration(repositoryService, workspacecatalog.NewService(deps.Ent), datasetService),
 		mcpserver.WithEnvironments(environmentService),
+		mcpserver.WithEdition(deps.Config.Edition),
+		mcpserver.WithFlex(flexService),
 		mcpserver.WithResearch(researchService),
 		mcpserver.WithSSHCloud(deps.SSHCloud),
 		mcpserver.WithImageBakes(bakeService),
@@ -273,6 +291,27 @@ func New(deps Dependencies) *http.Server {
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		IdleTimeout:       120 * time.Second,
+	}
+}
+
+func datasetServiceOptions(cfg config.Config) []datasetcatalog.Option {
+	options := []datasetcatalog.Option{datasetcatalog.WithLocalCPUFixture(cfg.LocalProcessEnabled)}
+	if cfg.Edition.IsAutoDLTrain() {
+		options = append(options, datasetcatalog.WithAutoDLOnly(true))
+	}
+	return options
+}
+
+func shelveEditionRoutes(selected edition.Edition) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if !selected.ShelvedPath(c.Request.URL.Path) {
+			c.Next()
+			return
+		}
+		c.AbortWithStatusJSON(http.StatusNotFound, gin.H{"error": gin.H{
+			"code":    "EDITION_DISABLED",
+			"message": "this route is disabled in the autodl-train edition",
+		}})
 	}
 }
 

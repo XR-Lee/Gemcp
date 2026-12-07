@@ -13,6 +13,7 @@ import (
 	"github.com/XR-Lee/Gemcp/ent"
 	"github.com/XR-Lee/Gemcp/ent/agenttoken"
 	"github.com/XR-Lee/Gemcp/ent/project"
+	"github.com/XR-Lee/Gemcp/internal/flex"
 	"github.com/XR-Lee/Gemcp/internal/secrets"
 	"github.com/XR-Lee/Gemcp/internal/validation"
 	"github.com/google/uuid"
@@ -47,17 +48,21 @@ type UpdateScopesInput struct {
 	Scopes []string `json:"scopes"`
 }
 
+// FlexLeaseInput is the Owner standing authorization for autodl-train flex mode.
+type FlexLeaseInput = flex.Lease
+
 type View struct {
-	ID         string     `json:"id"`
-	ProjectID  string     `json:"project_id"`
-	Label      string     `json:"label"`
-	Prefix     string     `json:"prefix"`
-	Scopes     []string   `json:"scopes"`
-	Status     string     `json:"status"`
-	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
-	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	ID         string         `json:"id"`
+	ProjectID  string         `json:"project_id"`
+	Label      string         `json:"label"`
+	Prefix     string         `json:"prefix"`
+	Scopes     []string       `json:"scopes"`
+	Status     string         `json:"status"`
+	ExpiresAt  *time.Time     `json:"expires_at,omitempty"`
+	LastUsedAt *time.Time     `json:"last_used_at,omitempty"`
+	FlexLease  map[string]any `json:"flex_lease,omitempty"`
+	CreatedAt  time.Time      `json:"created_at"`
+	UpdatedAt  time.Time      `json:"updated_at"`
 }
 
 type MCPServerConfig struct {
@@ -278,6 +283,82 @@ func (s *Service) Revoke(ctx context.Context, tenantID int, actorID, projectPubl
 	return makeView(record, projectRecord.PublicID.String(), s.now().UTC()), nil
 }
 
+func (s *Service) SetFlexLease(ctx context.Context, tenantID int, actorID, projectPublicID, tokenPublicID string, input flex.Lease) (View, error) {
+	projectRecord, tokenRecord, err := s.activeToken(ctx, tenantID, projectPublicID, tokenPublicID)
+	if err != nil {
+		return View{}, err
+	}
+	if err := flex.ValidateLease(input, projectRecord.MaxExperimentMilli, projectRecord.MonthlyBudgetMilli, s.now().UTC()); err != nil {
+		return View{}, invalid(err.Error())
+	}
+	encoded, err := input.Map()
+	if err != nil {
+		return View{}, err
+	}
+	updated, err := tokenRecord.Update().SetFlexLease(encoded).Save(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	if _, err := s.client.AuditEvent.Create().
+		SetTenantID(tenantID).SetActorType("user").SetActorID(strings.TrimSpace(actorID)).
+		SetAction("agent_token.flex_lease_set").SetTargetType("agent_token").SetTargetID(updated.PublicID.String()).
+		SetMetadata(map[string]any{
+			"project_id": projectRecord.PublicID.String(), "per_run_milli": input.PerRunMilli,
+			"period_milli": input.PeriodMilli, "expires_at": input.ExpiresAt.UTC().Format(time.RFC3339),
+		}).Save(ctx); err != nil {
+		return View{}, err
+	}
+	return makeView(updated, projectRecord.PublicID.String(), s.now().UTC()), nil
+}
+
+func (s *Service) ClearFlexLease(ctx context.Context, tenantID int, actorID, projectPublicID, tokenPublicID string) (View, error) {
+	projectRecord, tokenRecord, err := s.activeToken(ctx, tenantID, projectPublicID, tokenPublicID)
+	if err != nil {
+		return View{}, err
+	}
+	updated, err := tokenRecord.Update().ClearFlexLease().Save(ctx)
+	if err != nil {
+		return View{}, err
+	}
+	if _, err := s.client.AuditEvent.Create().
+		SetTenantID(tenantID).SetActorType("user").SetActorID(strings.TrimSpace(actorID)).
+		SetAction("agent_token.flex_lease_cleared").SetTargetType("agent_token").SetTargetID(updated.PublicID.String()).
+		SetMetadata(map[string]any{"project_id": projectRecord.PublicID.String()}).Save(ctx); err != nil {
+		return View{}, err
+	}
+	return makeView(updated, projectRecord.PublicID.String(), s.now().UTC()), nil
+}
+
+func (s *Service) activeToken(ctx context.Context, tenantID int, projectPublicID, tokenPublicID string) (*ent.Project, *ent.AgentToken, error) {
+	projectID, err := uuid.Parse(strings.TrimSpace(projectPublicID))
+	if err != nil {
+		return nil, nil, ErrNotFound
+	}
+	tokenID, err := uuid.Parse(strings.TrimSpace(tokenPublicID))
+	if err != nil {
+		return nil, nil, ErrNotFound
+	}
+	projectRecord, err := s.client.Project.Query().Where(
+		project.PublicIDEQ(projectID), project.TenantIDEQ(tenantID), project.StatusEQ(project.StatusActive),
+	).Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, nil, ErrNotFound
+		}
+		return nil, nil, err
+	}
+	tokenRecord, err := s.client.AgentToken.Query().Where(
+		agenttoken.PublicIDEQ(tokenID), agenttoken.ProjectIDEQ(projectRecord.ID),
+	).Only(ctx)
+	if err != nil {
+		if ent.IsNotFound(err) {
+			return nil, nil, ErrNotFound
+		}
+		return nil, nil, err
+	}
+	return projectRecord, tokenRecord, nil
+}
+
 func (s *Service) UpdateScopes(ctx context.Context, tenantID int, actorID, projectPublicID, tokenPublicID string, input UpdateScopesInput) (View, error) {
 	if len(input.Scopes) == 0 {
 		return View{}, invalid("at least one scope is required")
@@ -400,7 +481,7 @@ func makeView(record *ent.AgentToken, projectID string, now time.Time) View {
 	return View{
 		ID: record.PublicID.String(), ProjectID: projectID, Label: record.Label, Prefix: record.Prefix,
 		Scopes: append([]string(nil), record.Scopes...), Status: status, ExpiresAt: record.ExpiresAt,
-		LastUsedAt: record.LastUsedAt, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
+		LastUsedAt: record.LastUsedAt, FlexLease: record.FlexLease, CreatedAt: record.CreatedAt, UpdatedAt: record.UpdatedAt,
 	}
 }
 

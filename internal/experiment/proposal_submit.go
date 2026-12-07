@@ -76,7 +76,8 @@ func (s *Service) SubmitPrepared(ctx context.Context, principal agentauth.Princi
 	}
 	// Reject a doomed Graph bind before the Experiment and budget commit, so
 	// the money is never spent on a run that cannot join the Graph.
-	if s.graphBinder != nil {
+	// The AutoDL training edition does not write that run node.
+	if s.graphBinder != nil && !s.proposalConfig.ResearchShelved {
 		if err := s.graphBinder.ValidatePreparedBind(ctx, principal, snapshotString(record.ProjectSnapshot, "from_node_id")); err != nil {
 			return SubmitPreparedResult{}, err
 		}

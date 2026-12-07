@@ -47,7 +47,7 @@ make build
 ## Conventions
 
 - Prefer extending an existing MCP tool or Owner view over adding a parallel vocabulary.
-- Paid work stays `prepare_experiment` → Owner-confirmed digest → `submit_prepared_experiment` → `close_run`. Do not invent a path that spends from the question node alone.
+- Paid work stays `prepare_experiment` → Owner-confirmed digest → `submit_prepared_experiment` → `close_run`. Do not invent a path that spends from the question node alone. `GEMCP_EDITION=autodl-train` shelves that Graph and the non-AutoDL backends. `GEMCP_AUTODL_FLEX=true` is only valid on that edition and auto-confirms `run_flex_training` inside an Owner lease that cannot exceed the Project budget. The default edition is unchanged. See [docs/autodl-train.md](docs/autodl-train.md).
 - The three remote backends (AutoDL, Self-hosted, Cloud SSH) do not fall back to one another.
 - Frontend copy is bilingual at the call site: `t('English', '中文')`.
 - Changing `guides/agent-mcp.md` or `guides/owner-mcp.md` changes the live `/docs/*.md` routes and `get_usage_guide`. Keep them free of token-shaped examples (`gmc_…`, `Bearer gmc`).

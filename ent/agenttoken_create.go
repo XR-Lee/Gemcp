@@ -159,6 +159,12 @@ func (_c *AgentTokenCreate) SetNillableLastUsedAt(v *time.Time) *AgentTokenCreat
 	return _c
 }
 
+// SetFlexLease sets the "flex_lease" field.
+func (_c *AgentTokenCreate) SetFlexLease(v map[string]interface{}) *AgentTokenCreate {
+	_c.mutation.SetFlexLease(v)
+	return _c
+}
+
 // SetProject sets the "project" edge to the Project entity.
 func (_c *AgentTokenCreate) SetProject(v *Project) *AgentTokenCreate {
 	return _c.SetProjectID(v.ID)
@@ -484,6 +490,10 @@ func (_c *AgentTokenCreate) createSpec() (*AgentToken, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.LastUsedAt(); ok {
 		_spec.SetField(agenttoken.FieldLastUsedAt, field.TypeTime, value)
 		_node.LastUsedAt = &value
+	}
+	if value, ok := _c.mutation.FlexLease(); ok {
+		_spec.SetField(agenttoken.FieldFlexLease, field.TypeJSON, value)
+		_node.FlexLease = value
 	}
 	if nodes := _c.mutation.ProjectIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

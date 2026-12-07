@@ -30,6 +30,7 @@ import (
 	"github.com/XR-Lee/Gemcp/ent/workspacedataset"
 	"github.com/XR-Lee/Gemcp/internal/agentauth"
 	"github.com/XR-Lee/Gemcp/internal/datasetcatalog"
+	"github.com/XR-Lee/Gemcp/internal/edition"
 	"github.com/XR-Lee/Gemcp/internal/executioncmd"
 	"github.com/XR-Lee/Gemcp/internal/nodeprotocol"
 	"github.com/XR-Lee/Gemcp/internal/provider"
@@ -754,6 +755,9 @@ func (s *Service) proposalChecks(ctx context.Context, resolved proposalResolved)
 	add := func(id, status, summary, detail string) {
 		checks = append(checks, ProposalCheck{ID: id, Status: status, Summary: summary, Detail: detail})
 	}
+	if s.proposalConfig.AutoDLOnly && resolved.profile != nil && !edition.Edition(edition.AutoDLTrain).AllowsBackend(string(resolved.profile.Backend)) {
+		add("edition", ProposalCheckFail, "This edition schedules only AutoDL", "Private Cloud and Public Elastic are the only backends. Local CPU, Cloud SSH, and Self-hosted nodes are disabled.")
+	}
 	status, err := s.runtimeReader.Status(ctx)
 	if err != nil {
 		add("runtime", ProposalCheckFail, "Runtime status query failed", proposalBounded(err.Error(), 240))
@@ -930,8 +934,12 @@ func (s *Service) proposalAutoDLCheck(ctx context.Context, resolved proposalReso
 		return
 	}
 	if len(resolved.bindings) == 0 {
-		if resolved.preset == "smoke" {
-			add("dataset_bindings", ProposalCheckWarn, "No AutoDL dataset binding is registered", "Identity smoke can proceed. Probe and train require a Project dataset binding under /root/autodl-fs/. Use register_dataset_binding, not register_workspace_dataset.")
+		if resolved.preset == "smoke" || (s.proposalConfig.FlexDatasetOptional && resolved.preset != "provision") {
+			detail := "Identity smoke can proceed. Probe and train require a Project dataset binding under /root/autodl-fs/. Use register_dataset_binding, not register_workspace_dataset."
+			if s.proposalConfig.FlexDatasetOptional && resolved.preset != "smoke" {
+				detail = "Flex mode is allowing this run without a dataset binding. Pass dataset_root to record one. The Runner fails closed if the training code expects data that is not on the image."
+			}
+			add("dataset_bindings", ProposalCheckWarn, "No AutoDL dataset binding is registered", detail)
 			return
 		}
 		add("dataset_bindings", ProposalCheckFail, "No AutoDL dataset binding is registered", "Call register_dataset_binding with a /root/autodl-fs root, optionally catalog=scanobjectnn-objbg and HTTPS sources, then prepare_experiment with runtime_preset=provision before probe or train.")

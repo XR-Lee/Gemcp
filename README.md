@@ -120,6 +120,10 @@ The flow at the top of this page is enforced on the server, not in a prompt. `su
 
 Paid AutoDL needs a reachable HTTPS `GEMCP_PUBLIC_URL` and the scheduler on. Cloud SSH stays off until `GEMCP_SSH_CLOUD_ENABLED=true`. Details: [Self-hosted](docs/self-hosted-nodes.md), [Cloud SSH](docs/ssh-cloud-nodes.md), [Provider](docs/provider-operations.md).
 
+## AutoDL training edition
+
+`GEMCP_EDITION=autodl-train` keeps this binary and shelves the research Graph plus local CPU, Cloud SSH, and self-hosted nodes. What remains is AutoDL Private Cloud / Public Elastic: prepare, confirm the exact digest, submit, status, logs, artifacts, and stop. `GEMCP_AUTODL_FLEX=true` on that edition lets an Agent Token submit from a GitHub URL, argv, image, and GPU profile; runs inside an Owner lease on that token are auto-confirmed, and the Project budget cap still applies. Unset or `full` is the control plane described above. See [AutoDL training edition](docs/autodl-train.md).
+
 ```text
 You  --HTTPS Web-->  Gemcp  --MCP-->  coding agent
                        |
@@ -149,6 +153,7 @@ The Vue console is embedded in the Go binary. Redis, Kubernetes, and a separate 
 | Walk through the console | [docs/web-console.md](docs/web-console.md) · [docs/research-workbench.md](docs/research-workbench.md) |
 | Test a checkout | [docs/tester-brief.md](docs/tester-brief.md) |
 | Measure how well an Agent researches through Gemcp | [docs/research-bench.md](docs/research-bench.md) |
+| Run only AutoDL training jobs | [docs/autodl-train.md](docs/autodl-train.md) |
 | Deploy with Compose | [deploy/README.md](deploy/README.md) |
 | See what shipped | [docs/releases.md](docs/releases.md) · [docs/roadmap.md](docs/roadmap.md) |
 | Offer an idea or a pull request | [Contributing](#contributing) · [Issues](https://github.com/XR-Lee/Gemcp/issues) |

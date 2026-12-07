@@ -3,6 +3,7 @@ export type BuildInfo = {
   version: string
   commit: string
   built_at: string
+  edition?: string
   password_required?: boolean
 }
 

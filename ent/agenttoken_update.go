@@ -158,6 +158,18 @@ func (_u *AgentTokenUpdate) ClearLastUsedAt() *AgentTokenUpdate {
 	return _u
 }
 
+// SetFlexLease sets the "flex_lease" field.
+func (_u *AgentTokenUpdate) SetFlexLease(v map[string]interface{}) *AgentTokenUpdate {
+	_u.mutation.SetFlexLease(v)
+	return _u
+}
+
+// ClearFlexLease clears the value of the "flex_lease" field.
+func (_u *AgentTokenUpdate) ClearFlexLease() *AgentTokenUpdate {
+	_u.mutation.ClearFlexLease()
+	return _u
+}
+
 // AddExperimentIDs adds the "experiments" edge to the Experiment entity by IDs.
 func (_u *AgentTokenUpdate) AddExperimentIDs(ids ...int) *AgentTokenUpdate {
 	_u.mutation.AddExperimentIDs(ids...)
@@ -600,6 +612,12 @@ func (_u *AgentTokenUpdate) sqlSave(ctx context.Context) (_node int, err error) 
 	}
 	if _u.mutation.LastUsedAtCleared() {
 		_spec.ClearField(agenttoken.FieldLastUsedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.FlexLease(); ok {
+		_spec.SetField(agenttoken.FieldFlexLease, field.TypeJSON, value)
+	}
+	if _u.mutation.FlexLeaseCleared() {
+		_spec.ClearField(agenttoken.FieldFlexLease, field.TypeJSON)
 	}
 	if _u.mutation.ExperimentsCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -1146,6 +1164,18 @@ func (_u *AgentTokenUpdateOne) ClearLastUsedAt() *AgentTokenUpdateOne {
 	return _u
 }
 
+// SetFlexLease sets the "flex_lease" field.
+func (_u *AgentTokenUpdateOne) SetFlexLease(v map[string]interface{}) *AgentTokenUpdateOne {
+	_u.mutation.SetFlexLease(v)
+	return _u
+}
+
+// ClearFlexLease clears the value of the "flex_lease" field.
+func (_u *AgentTokenUpdateOne) ClearFlexLease() *AgentTokenUpdateOne {
+	_u.mutation.ClearFlexLease()
+	return _u
+}
+
 // AddExperimentIDs adds the "experiments" edge to the Experiment entity by IDs.
 func (_u *AgentTokenUpdateOne) AddExperimentIDs(ids ...int) *AgentTokenUpdateOne {
 	_u.mutation.AddExperimentIDs(ids...)
@@ -1618,6 +1648,12 @@ func (_u *AgentTokenUpdateOne) sqlSave(ctx context.Context) (_node *AgentToken, 
 	}
 	if _u.mutation.LastUsedAtCleared() {
 		_spec.ClearField(agenttoken.FieldLastUsedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.FlexLease(); ok {
+		_spec.SetField(agenttoken.FieldFlexLease, field.TypeJSON, value)
+	}
+	if _u.mutation.FlexLeaseCleared() {
+		_spec.ClearField(agenttoken.FieldFlexLease, field.TypeJSON)
 	}
 	if _u.mutation.ExperimentsCleared() {
 		edge := &sqlgraph.EdgeSpec{

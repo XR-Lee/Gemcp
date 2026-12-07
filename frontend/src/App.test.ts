@@ -306,4 +306,55 @@ describe('App', () => {
     expect(window.location.search).toContain('view=research')
     expect(window.location.search).toContain('lang=en')
   })
+
+  it('opens the AutoDL training console and does not load the research Graph', async () => {
+    window.history.replaceState(null, '', '/?view=research&study=study-1')
+    const project = {
+      id: 'project-id', name: 'Train', slug: 'train', status: 'active', monthly_budget_milli: 100000,
+      max_experiment_milli: 20000, max_concurrency: 1, max_runtime_seconds: 3600,
+      timeout_extension_seconds: 3600, termination_grace_seconds: 60, timezone: 'Asia/Shanghai',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input)
+      if (path.includes('/research') || path.includes('/experiment-catalog') || path.includes('/nodes') || path.includes('/image-bakes') || path.includes('/ssh-cloud')) {
+        throw new Error(`shelved request ${path}`)
+      }
+      if (path.endsWith('/api/v1/version')) return response({ data: { ...build, edition: 'autodl-train' } })
+      if (path.endsWith('/api/v1/setup/status')) return response({ data: { initialized: true } })
+      if (path.endsWith('/api/v1/auth/me')) return response({ data: { user_id: 'user-id', tenant_id: 'tenant-id', email: 'owner@example.com', role: 'owner' } })
+      if (path.endsWith('/api/v1/projects')) return response({ data: [project] })
+      if (path.endsWith('/api/v1/runtime/status')) return response({ data: {
+        scheduler_enabled: true, self_hosted_enabled: false, ssh_cloud_enabled: false, global_concurrency: 1, public_url_configured: true, public_url_https: true,
+        scheduler_healthy: true, watchdog_healthy: true, notification_worker_healthy: false, generated_at: '2026-07-17T00:00:00Z',
+      } })
+      if (path.includes('/api/v1/repositories?')) return response({ data: [] })
+      if (path.includes('/api/v1/experiments?')) return response({ data: [] })
+      if (path.includes('/api/v1/projects/project-id/operations?')) return response({ data: { activities: [], proposals: [], generated_at: '2026-07-17T00:00:00Z' } })
+      if (path.endsWith('/api/v1/projects/project-id/agent-tokens')) return response({ data: { tokens: [], enrollments: [], config_file_name: 'mcp.json' } })
+      if (path.endsWith('/api/v1/projects/project-id/dataset-bindings')) return response({ data: [] })
+      if (path.endsWith('/api/v1/projects/project-id/dataset-sources')) return response({ data: [] })
+      if (path.endsWith('/api/v1/projects/project-id/environments')) return response({ data: [] })
+      if (path.endsWith('/api/v1/projects/project-id/workloads')) return response({ data: [] })
+      if (path.endsWith('/api/v1/projects/project-id/agent-readiness')) return response({ error: { code: 'READINESS_UNAVAILABLE', message: 'unavailable' } }, 503)
+      throw new Error(`unexpected request ${path}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const wrapper = mount(App)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('AutoDL training')
+    expect(wrapper.text()).not.toContain('Research workbench')
+    expect(wrapper.text()).not.toContain('Import from a research repository')
+    expect(wrapper.find('button[aria-label="Research"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="Images"]').exists()).toBe(false)
+    expect(wrapper.find('button[aria-label="Nodes"]').exists()).toBe(false)
+    expect(wrapper.get('button[aria-label="Jobs"]').classes()).toContain('active')
+    expect(wrapper.text()).toContain('Training jobs')
+    expect(window.location.search).toContain('view=experiments')
+    expect(window.location.search).not.toContain('study=')
+    await wrapper.get('button[aria-label="Diagnostics"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Self-hosted')
+  })
 })

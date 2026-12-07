@@ -27,6 +27,7 @@ import {
 } from '@lucide/vue'
 import { APIError, api, githubDeployKeySettingsURL, githubFineGrainedTokenSettingsURL, type AgentReadiness, type Attempt, type BuildInfo, type DatasetBinding, type DatasetCatalogEntry, type Experiment, type ExperimentCatalog, type OperationsFeed, type PreparedProposal, type Project, type ProjectEnvironment, type ProjectWorkload, type ProposalActivity, type Repository, type RepositoryReadiness, type ResearchPlanSyncExport, type ResearchWorkspace, type RuntimeStatus, type User } from '../api'
 import { localizedState, useI18n } from '../i18n'
+import { isAutoDLTrainEdition, consoleViewForEdition } from '../edition'
 import { panelPath, readPanelSelection } from '../panelLocation'
 import { pickDefaultProjectID } from '../projectSelect'
 import { draftStudyFromRepository, repositoryNameFromSSHURL } from '../studyImport'
@@ -51,7 +52,8 @@ const props = defineProps<{ build: BuildInfo | null; user: User }>()
 const emit = defineEmits<{ signedOut: [] }>()
 
 type ViewName = 'research' | 'experiments' | 'diagnostics' | 'images' | 'finance' | 'projects' | 'agents' | 'nodes' | 'provider' | 'notifications'
-const activeView = ref<ViewName>('research')
+const autodlTrain = computed(() => isAutoDLTrainEdition(props.build?.edition))
+const activeView = ref<ViewName>(consoleViewForEdition(props.build?.edition, '') as ViewName)
 const projects = ref<Project[]>([])
 const selectedProjectID = ref('')
 const selectedStudyID = ref('')
@@ -157,19 +159,25 @@ const projectOptions = computed(() => projects.value.map((project) => ({ value: 
 
 const selectedProject = computed(() => projects.value.find((project) => project.id === selectedProjectID.value) ?? null)
 const filteredExperiments = computed(() => stateFilter.value === 'all' ? experiments.value : experiments.value.filter((item) => item.state === stateFilter.value))
-const viewTitle = computed(() => ({
-  research: t('Research', '研究'),
-  experiments: t('Evidence', '证据'),
-  diagnostics: t('Diagnostics', '诊断'),
-  images: t('Images', '镜像'),
-  finance: t('Budget and ledger', '预算与账本'),
-  projects: t('Project configuration', 'Project 配置'),
-  agents: t('Agent access', 'Agent 访问'),
-  nodes: t('Self-hosted nodes', '自托管节点'),
-  provider: t('AutoDL resources', 'AutoDL 资源'),
-  notifications: t('Notifications', '通知'),
-})[activeView.value])
-const viewEyebrow = computed(() => ['research', 'experiments'].includes(activeView.value) ? t('Research', '研究') : t('Lab', '实验室'))
+const viewTitle = computed(() => {
+  if (autodlTrain.value && activeView.value === 'experiments') return t('Training jobs', '训练作业')
+  return {
+    research: t('Research', '研究'),
+    experiments: t('Evidence', '证据'),
+    diagnostics: t('Diagnostics', '诊断'),
+    images: t('Images', '镜像'),
+    finance: t('Budget and ledger', '预算与账本'),
+    projects: t('Project configuration', 'Project 配置'),
+    agents: t('Agent access', 'Agent 访问'),
+    nodes: t('Self-hosted nodes', '自托管节点'),
+    provider: t('AutoDL resources', 'AutoDL 资源'),
+    notifications: t('Notifications', '通知'),
+  }[activeView.value]
+})
+const viewEyebrow = computed(() => {
+  if (autodlTrain.value && activeView.value === 'experiments') return t('Training', '训练')
+  return ['research', 'experiments'].includes(activeView.value) ? t('Research', '研究') : t('Lab', '实验室')
+})
 
 function handleError(caught: unknown, fallback: string) {
   if (caught instanceof APIError && caught.status === 401) {
@@ -202,9 +210,9 @@ function replacePanelURL() {
 
 function applyPanelSelectionFromLocation() {
   const selection = readPanelSelection(window.location.search)
-  if (selection.view) activeView.value = selection.view
+  if (selection.view) activeView.value = consoleViewForEdition(props.build?.edition, selection.view) as ViewName
   if (selection.projectID) selectedProjectID.value = selection.projectID
-  if (selection.studyID) selectedStudyID.value = selection.studyID
+  if (selection.studyID && !autodlTrain.value) selectedStudyID.value = selection.studyID
 }
 
 function rememberLoadedStudy(workspace: ResearchWorkspace, pickFirst: boolean) {
@@ -238,9 +246,9 @@ function onPopState() {
   syncingPanelURL = true
   const projectChanged = selection.projectID !== '' && selection.projectID !== selectedProjectID.value
   const studyChanged = selection.studyID !== selectedStudyID.value
-  if (selection.view) activeView.value = selection.view
+  if (selection.view) activeView.value = consoleViewForEdition(props.build?.edition, selection.view) as ViewName
   if (selection.projectID) selectedProjectID.value = selection.projectID
-  selectedStudyID.value = selection.studyID
+  selectedStudyID.value = autodlTrain.value ? '' : selection.studyID
   void nextTick(() => {
     syncingPanelURL = false
     if (!selectedProjectID.value) return
@@ -317,8 +325,8 @@ async function refreshProject(showSpinner = true) {
       api.repositories(projectID),
       api.experiments(projectID),
       api.operations(projectID),
-      fetchResearch(projectID, selectedStudyID.value, true),
-      api.experimentCatalog(projectID).catch((caught) => {
+      autodlTrain.value ? Promise.resolve(null) : fetchResearch(projectID, selectedStudyID.value, true),
+      autodlTrain.value ? Promise.resolve(null) : api.experimentCatalog(projectID).catch((caught) => {
         if (caught instanceof APIError && caught.status === 401) throw caught
         return { project_id: projectID, repositories: [], generated_at: new Date().toISOString() }
       }),
@@ -337,7 +345,7 @@ async function refreshProject(showSpinner = true) {
     experiments.value = loadedExperiments
     operationsFeed.value = loadedOperations
     researchWorkspace.value = loadedResearch
-    experimentCatalog.value = loadedCatalog
+    experimentCatalog.value = loadedCatalog ?? { project_id: projectID, repositories: [], generated_at: new Date().toISOString() }
     hasActiveAgent.value = (loadedAgents.tokens ?? []).some((token) => token.status === 'active')
     agentReadiness.value = loadedReadiness
     datasetBindings.value = loadedBindings
@@ -345,7 +353,7 @@ async function refreshProject(showSpinner = true) {
     environments.value = loadedEnvironments
     projectWorkloads.value = loadedWorkloads
     await loadRepositoryReadiness(loadedRepositories[0], projectID, generation)
-    rememberLoadedStudy(loadedResearch, true)
+    if (loadedResearch) rememberLoadedStudy(loadedResearch, true)
     if (showSpinner) await verifyPendingGitHubRepositories(generation, projectID)
   } catch (caught) {
     if (generation !== projectRefreshGeneration) return
@@ -365,8 +373,8 @@ async function refreshLive() {
     const [loadedExperiments, loadedOperations, loadedResearch, loadedCatalog, detail, history] = await Promise.all([
       api.experiments(projectID),
       api.operations(projectID),
-      fetchResearch(projectID, selectedStudyID.value, true),
-      api.experimentCatalog(projectID).catch((caught) => {
+      autodlTrain.value ? Promise.resolve(null) : fetchResearch(projectID, selectedStudyID.value, true),
+      autodlTrain.value ? Promise.resolve(experimentCatalog.value) : api.experimentCatalog(projectID).catch((caught) => {
         if (caught instanceof APIError && caught.status === 401) throw caught
         return experimentCatalog.value ?? { project_id: projectID, repositories: [], generated_at: new Date().toISOString() }
       }),
@@ -376,9 +384,11 @@ async function refreshLive() {
     if (selectedProjectID.value !== projectID) return
     experiments.value = loadedExperiments
     operationsFeed.value = loadedOperations
-    researchWorkspace.value = loadedResearch
-    experimentCatalog.value = loadedCatalog
-    rememberLoadedStudy(loadedResearch, false)
+    if (loadedResearch) {
+      researchWorkspace.value = loadedResearch
+      rememberLoadedStudy(loadedResearch, false)
+    }
+    if (loadedCatalog) experimentCatalog.value = loadedCatalog
     if (detail && selectedExperiment.value?.id === detail.id) {
       selectedExperiment.value = detail
       attempts.value = Array.isArray(detail.attempts) ? detail.attempts : history
@@ -1051,19 +1061,19 @@ onUnmounted(() => {
     <aside class="sidebar">
       <div class="brand">
         <BrandMark :size="19" />
-        <div><strong>Gemcp</strong><span>{{ t('Research workbench', '研究工作台') }}</span></div>
+        <div><strong>Gemcp</strong><span>{{ autodlTrain ? t('AutoDL training', 'AutoDL 训练') : t('Research workbench', '研究工作台') }}</span></div>
       </div>
       <nav :aria-label="t('Primary navigation', '主导航')">
-        <p class="nav-group">{{ t('Research', '研究') }}</p>
-        <button class="nav-item" :class="{ active: activeView === 'research' }" type="button" :aria-label="t('Research', '研究')" :title="t('Research', '研究')" @click="activeView = 'research'"><Network :size="17" /><span>{{ t('Research', '研究') }}</span></button>
-        <button class="nav-item" :class="{ active: activeView === 'experiments' }" type="button" :aria-label="t('Evidence', '证据')" :title="t('Evidence', '证据')" @click="activeView = 'experiments'"><FlaskConical :size="17" /><span>{{ t('Evidence', '证据') }}</span></button>
+        <p class="nav-group">{{ autodlTrain ? t('Training', '训练') : t('Research', '研究') }}</p>
+        <button v-if="!autodlTrain" class="nav-item" :class="{ active: activeView === 'research' }" type="button" :aria-label="t('Research', '研究')" :title="t('Research', '研究')" @click="activeView = 'research'"><Network :size="17" /><span>{{ t('Research', '研究') }}</span></button>
+        <button class="nav-item" :class="{ active: activeView === 'experiments' }" type="button" :aria-label="autodlTrain ? t('Jobs', '作业') : t('Evidence', '证据')" :title="autodlTrain ? t('Jobs', '作业') : t('Evidence', '证据')" @click="activeView = 'experiments'"><FlaskConical :size="17" /><span>{{ autodlTrain ? t('Jobs', '作业') : t('Evidence', '证据') }}</span></button>
         <p class="nav-group">{{ t('Lab', '实验室') }}</p>
         <button class="nav-item" :class="{ active: activeView === 'diagnostics' }" type="button" :aria-label="t('Diagnostics', '诊断')" :title="t('Diagnostics', '诊断')" @click="activeView = 'diagnostics'"><Stethoscope :size="17" /><span>{{ t('Diagnostics', '诊断') }}</span></button>
-        <button class="nav-item" :class="{ active: activeView === 'images' }" type="button" :aria-label="t('Images', '镜像')" :title="t('Images', '镜像')" @click="activeView = 'images'"><Images :size="17" /><span>{{ t('Images', '镜像') }}</span></button>
+        <button v-if="!autodlTrain" class="nav-item" :class="{ active: activeView === 'images' }" type="button" :aria-label="t('Images', '镜像')" :title="t('Images', '镜像')" @click="activeView = 'images'"><Images :size="17" /><span>{{ t('Images', '镜像') }}</span></button>
         <button class="nav-item" :class="{ active: activeView === 'finance' }" type="button" :aria-label="t('Finance', '财务')" :title="t('Finance', '财务')" @click="activeView = 'finance'"><WalletCards :size="17" /><span>{{ t('Finance', '财务') }}</span></button>
         <button class="nav-item" :class="{ active: activeView === 'projects' }" type="button" aria-label="Project" title="Project" @click="activeView = 'projects'"><Boxes :size="17" /><span>Project</span></button>
         <button class="nav-item" :class="{ active: activeView === 'agents' }" type="button" :aria-label="t('Agents', 'Agent')" :title="t('Agents', 'Agent')" @click="activeView = 'agents'"><Bot :size="17" /><span>Agent</span></button>
-        <button v-if="runtimeStatus?.self_hosted_enabled || runtimeStatus?.ssh_cloud_enabled" class="nav-item" :class="{ active: activeView === 'nodes' }" type="button" :aria-label="t('Nodes', '节点')" :title="t('Nodes', '节点')" @click="activeView = 'nodes'"><Cpu :size="17" /><span>{{ t('Nodes', '节点') }}</span></button>
+        <button v-if="!autodlTrain && (runtimeStatus?.self_hosted_enabled || runtimeStatus?.ssh_cloud_enabled)" class="nav-item" :class="{ active: activeView === 'nodes' }" type="button" :aria-label="t('Nodes', '节点')" :title="t('Nodes', '节点')" @click="activeView = 'nodes'"><Cpu :size="17" /><span>{{ t('Nodes', '节点') }}</span></button>
         <button class="nav-item" :class="{ active: activeView === 'provider' }" type="button" aria-label="Provider" title="Provider" @click="activeView = 'provider'"><Server :size="17" /><span>Provider</span></button>
         <button class="nav-item" :class="{ active: activeView === 'notifications' }" type="button" :aria-label="t('Alerts', '告警')" :title="t('Alerts', '告警')" @click="activeView = 'notifications'"><Bell :size="17" /><span>{{ t('Alerts', '告警') }}</span></button>
         <button class="nav-item nav-bottom" type="button" :aria-label="t('Sign out', '退出登录')" :title="t('Sign out', '退出登录')" :disabled="signingOut" @click="signOut"><LogOut :size="17" /><span>{{ t('Sign out', '退出登录') }}</span></button>
@@ -1135,7 +1145,7 @@ onUnmounted(() => {
         <ExperimentTable :experiments="filteredExperiments" @select="openExperiment" />
       </section>
 
-      <DiagnosticsView v-else-if="activeView === 'diagnostics'" :active="true" :project="selectedProject" @unauthorized="emit('signedOut')" />
+      <DiagnosticsView v-else-if="activeView === 'diagnostics'" :active="true" :project="selectedProject" :allow-self-hosted="!autodlTrain" @unauthorized="emit('signedOut')" />
 
       <BakeView v-else-if="activeView === 'images'" :active="true" :project="selectedProject" @unauthorized="emit('signedOut')" />
 
@@ -1161,7 +1171,7 @@ onUnmounted(() => {
             <select v-model="datasetForm.backend">
               <option value="autodl_elastic">{{ t('Public Elastic', '公有云弹性') }}</option>
               <option value="autodl_private">{{ t('Private Cloud', '私有云') }}</option>
-              <option value="ssh_cloud">Cloud SSH</option>
+              <option v-if="!autodlTrain" value="ssh_cloud">Cloud SSH</option>
             </select>
           </label>
           <label>{{ t('Canonical root', '规范根路径') }}<input v-model="datasetForm.canonicalRoot" :required="!datasetForm.catalog" maxlength="1024" placeholder="/root/autodl-fs/datasets/ScanObjectNN" spellcheck="false" /></label>

@@ -31,9 +31,21 @@ var nodeSetupZH string
 //go:embed gemcp-tool.mjs
 var gemcpTool string
 
+//go:embed autodl-train-agent.md
+var autodlTrainAgent string
+
+//go:embed autodl-train-owner.md
+var autodlTrainOwner string
+
 func AgentMCP() string { return strings.TrimSpace(agentMCP) + "\n" }
 
 func OwnerMCP() string { return strings.TrimSpace(ownerMCP) + "\n" }
+
+// AutoDLTrainAgent is the Agent guide served when GEMCP_EDITION=autodl-train.
+func AutoDLTrainAgent() string { return strings.TrimSpace(autodlTrainAgent) + "\n" }
+
+// AutoDLTrainOwner is the Owner guide served when GEMCP_EDITION=autodl-train.
+func AutoDLTrainOwner() string { return strings.TrimSpace(autodlTrainOwner) + "\n" }
 
 func PiSetup(publicURL string) string { return renderPublicURL(piSetup, publicURL) }
 
