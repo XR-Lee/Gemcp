@@ -1003,3 +1003,97 @@ func eventViews(records []autodl.ContainerEvent) []Event {
 	sort.SliceStable(views, func(i, j int) bool { return views[i].CreatedAt.After(views[j].CreatedAt) })
 	return views
 }
+
+// PublicElasticRegionCatalog is the documented Public Elastic region_sign list.
+// It is not a fallback to Private Cloud, Cloud SSH, or a self-hosted node.
+func PublicElasticRegionCatalog() []string {
+	return []string{
+		"westDC2", "westDC3", "beijingDC1", "beijingDC2", "beijingDC4",
+		"beijingDC3", "neimengDC1", "foshanDC1", "chongqingDC1", "yangzhouDC1", "neimengDC3",
+	}
+}
+
+// ReadPublicElasticStock queries regional GPU stock and nothing else. It does
+// not create a deployment, list containers, or spend. A missing elastic
+// credential returns ErrNotFound.
+func (s *Service) ReadPublicElasticStock(ctx context.Context, tenantID int, regions []string, priceToMilli int64) ([]ElasticStockQuote, string, error) {
+	if s == nil {
+		return nil, "Public Elastic stock reader is not configured.", ErrNotFound
+	}
+	record, err := s.accountForBackend(ctx, tenantID, provideraccount.BackendElastic)
+	if err != nil {
+		return nil, "No Public Elastic Provider credential is configured. Stock was not queried.", err
+	}
+	providerClient, err := s.clientFor(record)
+	if err != nil {
+		return nil, "Public Elastic stock could not be read.", err
+	}
+	queried := publicElasticRegions(regions)
+	filters := map[string]any{}
+	if priceToMilli > 0 {
+		filters["price_from"] = int64(0)
+		filters["price_to"] = priceToMilli
+	}
+	quotes := make([]ElasticStockQuote, 0)
+	var notes []string
+	queryCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	for _, region := range queried {
+		if queryCtx.Err() != nil {
+			notes = append(notes, "stock query stopped before "+region)
+			break
+		}
+		stock, _, stockErr := providerClient.ElasticGPUStock(queryCtx, region, filters)
+		if stockErr != nil {
+			notes = append(notes, "stock query failed for "+region)
+			continue
+		}
+		for name, entry := range stock {
+			quote := ElasticStockQuote{
+				Region: region, GPUName: name, Idle: entry.Idle, Total: entry.Total,
+				PriceMilli: priceToMilli,
+			}
+			if entry.Price > 0 {
+				quote.PriceMilli = entry.Price
+				quote.PriceQuoted = true
+			}
+			quotes = append(quotes, quote)
+		}
+	}
+	note := "AutoDL region stock does not return a unit price unless the response includes one. price_milli is that quote, or the ceiling sent as price_to."
+	if len(notes) > 0 {
+		note = note + " " + strings.Join(notes, "; ") + "."
+	}
+	sort.Slice(quotes, func(i, j int) bool {
+		if quotes[i].Region == quotes[j].Region {
+			return quotes[i].GPUName < quotes[j].GPUName
+		}
+		return quotes[i].Region < quotes[j].Region
+	})
+	return quotes, note, nil
+}
+
+func publicElasticRegions(regions []string) []string {
+	if len(regions) == 0 {
+		return PublicElasticRegionCatalog()
+	}
+	seen := map[string]struct{}{}
+	out := make([]string, 0, len(regions))
+	for _, region := range regions {
+		region = strings.TrimSpace(region)
+		switch strings.ToLower(region) {
+		case "", "private", "ssh_cloud", "self_hosted", "local", "local_cpu":
+			continue
+		}
+		key := strings.ToLower(region)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, region)
+		if len(out) == 16 {
+			break
+		}
+	}
+	return out
+}

@@ -253,6 +253,7 @@ func New(deps Dependencies) *http.Server {
 
 	agentAuthService := agentauth.NewService(deps.Ent, deps.Secrets)
 	flexService := flex.New(deps.Config.AutoDLFlex, deps.Ent, deps.Secrets, repositoryService, environmentService, datasetService, experimentService)
+	flexService.SetStockReader(flex.ProviderStock{Providers: providerService})
 	mcpHandler := mcpserver.New(
 		agentAuthService, experimentService, deps.Build.Version, nil,
 		mcpserver.WithConfiguration(repositoryService, workspacecatalog.NewService(deps.Ent), datasetService),

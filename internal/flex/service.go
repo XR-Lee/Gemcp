@@ -52,13 +52,19 @@ type RunInput struct {
 // RunResult is either a submitted Experiment or a proposal still waiting for
 // the exact digest. A private repository also returns its deploy public key.
 type RunResult struct {
-	Submitted        bool                         `json:"submitted"`
-	Idempotent       bool                         `json:"idempotent,omitempty"`
-	Reason           string                       `json:"reason,omitempty"`
-	Proposal         *experiment.PreparedProposal `json:"proposal,omitempty"`
-	Experiment       *experiment.View             `json:"experiment,omitempty"`
-	RepositoryStatus string                       `json:"repository_status,omitempty"`
-	DeployPublicKey  string                       `json:"deploy_public_key,omitempty"`
+	Submitted           bool                         `json:"submitted"`
+	Idempotent          bool                         `json:"idempotent,omitempty"`
+	Reason              string                       `json:"reason,omitempty"`
+	Proposal            *experiment.PreparedProposal `json:"proposal,omitempty"`
+	Experiment          *experiment.View             `json:"experiment,omitempty"`
+	RepositoryStatus    string                       `json:"repository_status,omitempty"`
+	DeployPublicKey     string                       `json:"deploy_public_key,omitempty"`
+	RequestedRegion     string                       `json:"requested_region,omitempty"`
+	Region              string                       `json:"region,omitempty"`
+	RegionSwapped       bool                         `json:"region_swapped,omitempty"`
+	ConfirmationSummary string                       `json:"confirmation_summary,omitempty"`
+	Stock               *StockSnapshot               `json:"stock,omitempty"`
+	ReplacesExperiment  string                       `json:"replaces_experiment,omitempty"`
 }
 
 // Service records a flex training run through the existing prepare and submit path.
@@ -70,6 +76,7 @@ type Service struct {
 	environments *environmentcatalog.Service
 	datasets     *datasetcatalog.Service
 	experiments  *experiment.Service
+	stock        StockReader
 	now          func() time.Time
 }
 
@@ -81,6 +88,14 @@ func New(enabled bool, client *ent.Client, box *secrets.Box, repositories *gitre
 }
 
 func (s *Service) Enabled() bool { return s != nil && s.enabled }
+
+// SetStockReader installs a read-only Public Elastic inventory. A nil reader
+// keeps the previous prepare-time capacity check and does not invent stock.
+func (s *Service) SetStockReader(reader StockReader) {
+	if s != nil {
+		s.stock = reader
+	}
+}
 
 func (s *Service) Run(ctx context.Context, principal agentauth.Principal, input RunInput) (RunResult, error) {
 	if !s.Enabled() {
@@ -123,12 +138,30 @@ func (s *Service) Run(ctx context.Context, principal agentauth.Principal, input 
 		return RunResult{}, err
 	}
 	if hasLease {
+		// The Agent cannot lower the Owner ceiling to shrink the reservation.
 		price = lease.PriceToMilli
 	}
 	if price <= 0 {
 		return RunResult{}, runInvalid("price_to_milli is required when the Agent Token has no standing lease")
 	}
-	profileName, err := s.ensureProfile(ctx, principal, normalized, price)
+	requestedRegion := normalized.Region
+	placed := normalized
+	var stockSnapshot *StockSnapshot
+	swapped := false
+	if hasLease && normalized.Backend == "autodl_elastic" {
+		var placeErr error
+		placed, stockSnapshot, swapped, placeErr = s.placeElastic(ctx, principal, lease, normalized, price)
+		if placeErr != nil {
+			return RunResult{Reason: "stock_unavailable", RequestedRegion: requestedRegion, Stock: stockSnapshot}, nil
+		}
+		if placed.Region == "" {
+			return RunResult{
+				Reason: "no_stock", RequestedRegion: requestedRegion, Stock: stockSnapshot,
+				ConfirmationSummary: "No lease-allowed Public Elastic region has idle cards for this GPU. Nothing was submitted.",
+			}, nil
+		}
+	}
+	profileName, err := s.ensureProfile(ctx, principal, placed, price)
 	if err != nil {
 		return RunResult{}, err
 	}
@@ -140,15 +173,19 @@ func (s *Service) Run(ctx context.Context, principal agentauth.Principal, input 
 		}
 	}
 	prepared, err := s.experiments.Prepare(ctx, principal, experiment.PrepareInput{
-		RepositoryRemote: normalized.RepositoryURL, Ref: normalized.Ref, Argv: normalized.Argv,
+		RepositoryRemote: placed.RepositoryURL, Ref: placed.Ref, Argv: placed.Argv,
 		Environment: envName, ResourceProfile: profileName,
-		Dataset: datasetName, RuntimePreset: normalized.RuntimePreset, MaxRuntimeSeconds: normalized.MaxRuntimeSeconds,
+		Dataset: datasetName, RuntimePreset: placed.RuntimePreset, MaxRuntimeSeconds: placed.MaxRuntimeSeconds,
 	})
 	if err != nil {
 		return RunResult{}, err
 	}
 	if prepared.Proposal == nil || !prepared.Proposal.Eligible {
-		return RunResult{Proposal: prepared.Proposal, Reason: "proposal_blocked", RepositoryStatus: repo.Status}, nil
+		return RunResult{
+			Proposal: prepared.Proposal, Reason: "proposal_blocked", RepositoryStatus: repo.Status,
+			RequestedRegion: requestedRegion, Region: placed.Region, RegionSwapped: swapped, Stock: stockSnapshot,
+			ConfirmationSummary: confirmationSummary(requestedRegion, placed.Region, placed.GPUName, placed.GPUNum, "", swapped),
+		}, nil
 	}
 	projectRecord, err := s.client.Project.Get(ctx, principal.ProjectID)
 	if err != nil {
@@ -162,9 +199,14 @@ func (s *Service) Run(ctx context.Context, principal agentauth.Principal, input 
 	if hasLease {
 		leasePtr = &lease
 	}
-	ok, reason := Decide(leasePtr, s.now().UTC(), prepared.Proposal.ReservedCostMilli, committed, normalized.ImageUUID, normalized.GPUName, normalized.GPUNum)
+	ok, reason := Decide(leasePtr, s.now().UTC(), prepared.Proposal.ReservedCostMilli, committed, placed.ImageUUID, placed.GPUName, placed.Region, placed.GPUNum)
+	summary := confirmationSummary(requestedRegion, placed.Region, placed.GPUName, placed.GPUNum, prepared.Proposal.ConfirmationDigest, swapped)
 	if !ok {
-		return RunResult{Proposal: prepared.Proposal, Reason: reason, RepositoryStatus: repo.Status}, nil
+		return RunResult{
+			Proposal: prepared.Proposal, Reason: reason, RepositoryStatus: repo.Status,
+			RequestedRegion: requestedRegion, Region: placed.Region, RegionSwapped: swapped, Stock: stockSnapshot,
+			ConfirmationSummary: summary,
+		}, nil
 	}
 	submitted, err := s.experiments.SubmitPrepared(ctx, principal, experiment.SubmitPreparedInput{
 		ProposalID: prepared.Proposal.ID, ConfirmationDigest: prepared.Proposal.ConfirmationDigest,
@@ -179,14 +221,26 @@ func (s *Service) Run(ctx context.Context, principal agentauth.Principal, input 
 		SetTenantID(principal.TenantID).SetActorType("agent_token").SetActorID(principal.TokenPublicID).
 		SetAction("flex.auto_confirmed").SetTargetType("experiment").SetTargetID(submitted.Experiment.ID).
 		SetMetadata(map[string]any{
-			"confirmation_digest": prepared.Proposal.ConfirmationDigest,
-			"reserved_cost_milli": prepared.Proposal.ReservedCostMilli,
-			"per_run_milli":       lease.PerRunMilli, "period_milli": lease.PeriodMilli,
+			"confirmation_digest":  prepared.Proposal.ConfirmationDigest,
+			"confirmation_summary": summary,
+			"reserved_cost_milli":  prepared.Proposal.ReservedCostMilli,
+			"per_run_milli":        lease.PerRunMilli, "period_milli": lease.PeriodMilli,
+			"region":              placed.Region,
+			"requested_region":    requestedRegion,
+			"region_swapped":      swapped,
+			"gpu_name":            placed.GPUName,
+			"gpu_num":             placed.GPUNum,
+			"replica_num":         1,
+			"replaces_experiment": replacesExperiment(ctx),
 		}).Save(ctx); err != nil {
 		return RunResult{}, err
 	}
 	view := submitted.Experiment
-	return RunResult{Submitted: true, Experiment: &view, RepositoryStatus: repo.Status}, nil
+	return RunResult{
+		Submitted: true, Experiment: &view, RepositoryStatus: repo.Status,
+		RequestedRegion: requestedRegion, Region: placed.Region, RegionSwapped: swapped, Stock: stockSnapshot,
+		ConfirmationSummary: summary, ReplacesExperiment: replacesExperiment(ctx),
+	}, nil
 }
 
 func normalizeRun(input RunInput) (RunInput, error) {

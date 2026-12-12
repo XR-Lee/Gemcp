@@ -133,8 +133,14 @@ func New(agentAuth *agentauth.Service, experiments *experiment.Service, version 
 	prepareDescription := "Prepare a zero-cost immutable argv proposal. Pass argv for a one-shot command, or workload plus optional parameters to resolve a reviewed gemcp.yaml at the verified commit root. If that file is missing or has no matching name, a Project workload saved from a succeeded one-shot is used. runtime_preset may be smoke (300s), probe (3600s), train (up to the Project max runtime), or provision (Gemcp-owned AutoDL dataset fetch; omit argv and workload). Optional install_dependencies runs python -m pip install --user from the verified commit. When the Project has an active Study, from_node_id must be a connected hypothesis or a plan under that Study and is bound into the confirmation digest. Isolated nodes cannot prepare. For Cloud SSH, omit image and repository; pass argv and optional cwd. Do not invent SSH credentials, wrap argv in a shell, or write wget/curl/conda."
 	submitPreparedDescription := "Submit one confirmed prepared proposal by ID and exact confirmation digest. Identical retries return the same Experiment and bind its Graph run node."
 	submitDescription := "Advanced compatibility path: verify a full commit and enqueue an arbitrary shell command using a caller-managed idempotency key. Rejected when the Project has an active Study; use prepare_experiment with from_node_id instead."
+	if server.flex != nil && server.flex.Enabled() && server.edition.IsAutoDLTrain() {
+		projectOptionsDescription += " When flex mode is on, includes this token's flex lease boundaries. present is false when no lease is set. Also includes a read-only Public Elastic stock snapshot that does not spend and does not create a deployment."
+	}
 	if server.edition.IsAutoDLTrain() {
 		projectOptionsDescription = "List project policy, approved AutoDL Private Cloud and Public Elastic options, dataset bindings, dataset source catalog, Provider-visible images, and public-cloud onboarding next steps. Includes a readiness summary and heartbeat contract. Local CPU, Cloud SSH, and self-hosted nodes are disabled."
+		if server.flex != nil && server.flex.Enabled() {
+			projectOptionsDescription += " Includes this token's flex lease boundaries. present is false when no lease is set. Includes a read-only Public Elastic stock snapshot that does not spend and does not create a deployment."
+		}
 		datasetBindingDescription = "Register an AutoDL dataset root for this Project. Use /root/autodl-fs/ plus optional catalog=scanobjectnn-objbg and allowlisted HTTPS sources. Backend is autodl_elastic or autodl_private. Requires configure. This never uploads data; prepare_experiment with runtime_preset=provision downloads the sources."
 		environmentDescription = "Register a Provider-visible AutoDL image as a Project Environment. Backend is autodl_elastic or autodl_private. Requires configure. Official image-* UUIDs remain Owner-only unless already used on the Project. Cloud SSH and local CPU environments are disabled."
 		prepareDescription = "Prepare a zero-cost immutable argv proposal for AutoDL Private Cloud or Public Elastic. Pass argv, or workload plus optional parameters. runtime_preset may be smoke (300s), probe (3600s), train (up to the Project max runtime), or provision (Gemcp-owned dataset fetch onto /root/autodl-fs; omit argv and workload). Optional install_dependencies runs python -m pip install --user from the verified commit. Omit from_node_id; this edition has no research Graph. Show the exact confirmation digest to the Owner. Do not wrap argv in a shell or write wget/curl/conda."
@@ -289,12 +295,12 @@ func New(agentAuth *agentauth.Service, experiments *experiment.Service, version 
 	})
 	addTool("get_experiment", func() {
 		mcp.AddTool(mcpServer, &mcp.Tool{
-			Name: "get_experiment", Description: "Get one Experiment detail: immutable specification including Dataset Binding snapshots, state, normalized assessment, all Attempts, bounded log_tail, metrics.json, Runner stage history, backend observation, registered artifact names and manifest, settlement, and timeline. list_experiments stays compact. This is the monitoring surface; it never exposes SSH or remote files.",
+			Name: "get_experiment", Description: "Get one Experiment detail: immutable specification including Dataset Binding snapshots, state, normalized assessment, all Attempts, bounded log_tail, metrics.json, Runner stage history, backend observation, registered artifact names and manifest, settlement, and timeline. Preemption, no-stock, and stop reasons are on this pull. list_experiments stays compact and sets needs_detail when those should be read here. This never pushes events and never exposes SSH or remote files.",
 		}, server.getExperiment)
 	})
 	addTool("list_experiments", func() {
 		mcp.AddTool(mcpServer, &mcp.Tool{
-			Name: "list_experiments", Description: "List recent project experiments, optionally filtered by state. Compact rows only; use get_experiment for Attempts, assessment, timeline, logs, and artifacts.",
+			Name: "list_experiments", Description: "List recent project experiments, optionally filtered by state. Compact rows only; needs_detail means call get_experiment for preemption, no-stock, or the stop reason. Use get_experiment for Attempts, assessment, timeline, logs, and artifacts.",
 		}, server.listExperiments)
 	})
 	addTool("cancel_experiment", func() {
@@ -320,8 +326,12 @@ func New(agentAuth *agentauth.Service, experiments *experiment.Service, version 
 	if server.flex != nil && server.flex.Enabled() && server.edition.IsAutoDLTrain() {
 		mcp.AddTool(mcpServer, &mcp.Tool{
 			Name:        "run_flex_training",
-			Description: "Submit one AutoDL training run without a pre-registered repository, environment, GPU profile, dataset, or Study. Pass the GitHub URL, argv, image, GPU, and optional /root/autodl-fs dataset path. Gemcp records those rows. A run inside the Owner standing lease on this Agent Token is confirmed automatically and still reserves budget. Anything outside the lease, or a blocked proposal, is returned for the exact digest confirmation and does not spend. Private repositories return a deploy public key and do not start.",
+			Description: "Submit one AutoDL training run without a pre-registered repository, environment, GPU profile, dataset, or Study. Pass the GitHub URL, argv, image, GPU, and optional /root/autodl-fs dataset path. Gemcp records those rows. A run inside the Owner standing lease on this Agent Token is confirmed automatically and still reserves budget. The Agent cannot set the lease or lower price_to_milli. If the named Public Elastic region is allowlisted and out of stock, the server may place another allowlisted region and writes that region into the confirmation summary. No allowlisted stock returns no_stock and a snapshot and does not spend. Anything outside the lease, or a blocked proposal, is returned for the exact digest confirmation and does not spend. Private repositories return a deploy public key and do not start. There is no fallback to Private Cloud, Cloud SSH, or a self-hosted node.",
 		}, server.runFlexTraining)
+		mcp.AddTool(mcpServer, &mcp.Tool{
+			Name:        "replace_flex_training",
+			Description: "Replace one failed, preempted, or out-of-stock Public Elastic job inside the same Owner lease. Repository, commit, argv, and image stay the same. GPU stays inside the lease and gpu_num cannot expand. replica_num stays 1. This is not a new spend path: it uses the same digest and lease. Poll get_experiment; this tool does not push.",
+		}, server.replaceFlexTraining)
 	}
 	mcpServer.AddResource(&mcp.Resource{
 		Name: "agent-guide", Title: "Gemcp Agent Operating Guide", Description: "Mandatory workflow for safe, immutable, budget-approved Gemcp experiments.",
@@ -435,6 +445,11 @@ func (s *Server) getProjectOptions(ctx context.Context, request *mcp.CallToolReq
 		return nil, experiment.ProjectOptions{}, err
 	}
 	output, err := s.experiments.Options(ctx, principal)
+	if err == nil && s.flex != nil && s.flex.Enabled() {
+		lease, stock := s.flex.ReadBoundaries(ctx, principal)
+		output.FlexLease = &lease
+		output.ElasticStock = &stock
+	}
 	return nil, output, s.toolError("get_project_options", err)
 }
 
@@ -932,6 +947,21 @@ func (s *Server) runFlexTraining(ctx context.Context, request *mcp.CallToolReque
 		return nil, result, err
 	}
 	return nil, result, s.toolError("run_flex_training", err)
+}
+
+func (s *Server) replaceFlexTraining(ctx context.Context, request *mcp.CallToolRequest, input flex.ReplaceInput) (*mcp.CallToolResult, flex.RunResult, error) {
+	principal, err := principalFrom(request)
+	if err != nil {
+		return nil, flex.RunResult{}, err
+	}
+	if s.flex == nil || !s.flex.Enabled() {
+		return nil, flex.RunResult{}, s.toolError("replace_flex_training", flex.ErrDisabled)
+	}
+	result, err := s.flex.Replace(ctx, principal, input)
+	if errors.Is(err, flex.ErrDisabled) {
+		return nil, result, err
+	}
+	return nil, result, s.toolError("replace_flex_training", err)
 }
 
 func (s *Server) toolError(tool string, err error) error {
