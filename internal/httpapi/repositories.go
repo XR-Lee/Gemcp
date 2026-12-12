@@ -33,11 +33,7 @@ func (h *RepositoryHandlers) Create(c *gin.Context) {
 		return
 	}
 	view, err := h.service.Create(c.Request.Context(), principal.TenantID, input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"data": view})
+	writeData(c, http.StatusCreated, view, err, h.writeError)
 }
 
 func (h *RepositoryHandlers) List(c *gin.Context) {
@@ -47,11 +43,7 @@ func (h *RepositoryHandlers) List(c *gin.Context) {
 		return
 	}
 	views, err := h.service.List(c.Request.Context(), principal.TenantID, strings.TrimSpace(c.Query("project_id")))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": views})
+	writeData(c, http.StatusOK, views, err, h.writeError)
 }
 
 func (h *RepositoryHandlers) Verify(c *gin.Context) {
@@ -68,11 +60,7 @@ func (h *RepositoryHandlers) Verify(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 90*time.Second)
 	defer cancel()
 	view, err := h.service.Verify(ctx, principal.TenantID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": view})
+	writeData(c, http.StatusOK, view, err, h.writeError)
 }
 
 func (h *RepositoryHandlers) writeError(c *gin.Context, err error) {

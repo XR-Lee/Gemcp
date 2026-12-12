@@ -15,6 +15,7 @@ import (
 	"github.com/XR-Lee/Gemcp/ent"
 	"github.com/XR-Lee/Gemcp/ent/auditevent"
 	"github.com/XR-Lee/Gemcp/ent/budgetentry"
+	"github.com/XR-Lee/Gemcp/ent/experiment"
 	"github.com/XR-Lee/Gemcp/ent/project"
 	"github.com/google/uuid"
 )
@@ -82,9 +83,7 @@ func (s *Service) Dashboard(ctx context.Context, tenantID int, period, projectPu
 	if period == "" {
 		location := time.UTC
 		if len(projects) == 1 {
-			if loaded, loadErr := time.LoadLocation(projects[0].Timezone); loadErr == nil {
-				location = loaded
-			}
+			location = dashboardLocation(projects[0].Timezone)
 		}
 		period = s.now().In(location).Format("2006-01")
 	}
@@ -95,19 +94,18 @@ func (s *Service) Dashboard(ctx context.Context, tenantID int, period, projectPu
 	result.Period = period
 	result.AuditScope = "organization"
 	result.GeneratedAt = s.now().UTC()
-	projectByID := make(map[int]*ent.Project, len(projects))
+	locations := make(map[string]*time.Location)
 	summaryIndex := make(map[int]int, len(projects))
 	projectIDs := make([]int, 0, len(projects))
 	result.Projects = make([]ProjectSummary, 0, len(projects))
-	for _, record := range projects {
-		projectByID[record.ID] = record
+	for i, record := range projects {
 		projectIDs = append(projectIDs, record.ID)
 		summary := ProjectSummary{
 			ID: record.PublicID.String(), Name: record.Name, Status: string(record.Status), Timezone: record.Timezone,
 			Totals: Totals{BaseBudgetMilli: record.MonthlyBudgetMilli},
 		}
 		result.Projects = append(result.Projects, summary)
-		summaryIndex[record.ID] = len(result.Projects) - 1
+		summaryIndex[record.ID] = i
 		if err := add(&result.Totals.BaseBudgetMilli, record.MonthlyBudgetMilli); err != nil {
 			return Dashboard{}, err
 		}
@@ -117,13 +115,15 @@ func (s *Service) Dashboard(ctx context.Context, tenantID int, period, projectPu
 	if len(projectIDs) > 0 {
 		entries, err = s.client.BudgetEntry.Query().Where(
 			budgetentry.TenantIDEQ(tenantID), budgetentry.ProjectIDIn(projectIDs...), budgetentry.PeriodEQ(period),
-		).WithProject().WithExperiment().Order(ent.Desc(budgetentry.FieldCreatedAt), ent.Desc(budgetentry.FieldID)).All(ctx)
+		).WithExperiment(func(q *ent.ExperimentQuery) {
+			q.Select(experiment.FieldID, experiment.FieldPublicID, experiment.FieldEnvironmentSnapshot)
+		}).Order(ent.Desc(budgetentry.FieldCreatedAt), ent.Desc(budgetentry.FieldID)).All(ctx)
 		if err != nil {
 			return Dashboard{}, err
 		}
 	}
 
-	daily := map[string]*DailyPoint{}
+	daily := map[string]*Totals{}
 	backends := map[string]*BackendSummary{}
 	backendExperiments := map[string]map[int]struct{}{}
 	for index, entry := range entries {
@@ -139,20 +139,18 @@ func (s *Service) Dashboard(ctx context.Context, tenantID int, period, projectPu
 			return Dashboard{}, err
 		}
 
-		projectRecord := projectByID[entry.ProjectID]
-		location := time.UTC
-		if projectRecord != nil {
-			if loaded, loadErr := time.LoadLocation(projectRecord.Timezone); loadErr == nil {
-				location = loaded
-			}
+		location := locations[summary.Timezone]
+		if location == nil {
+			location = dashboardLocation(summary.Timezone)
+			locations[summary.Timezone] = location
 		}
 		day := entry.CreatedAt.In(location).Format("2006-01-02")
 		point := daily[day]
 		if point == nil {
-			point = &DailyPoint{Date: day}
+			point = &Totals{}
 			daily[day] = point
 		}
-		if err := applyDaily(point, entry); err != nil {
+		if err := applyEntry(point, entry); err != nil {
 			return Dashboard{}, err
 		}
 
@@ -178,7 +176,7 @@ func (s *Service) Dashboard(ctx context.Context, tenantID int, period, projectPu
 		}
 
 		if index < maxLedgerEntries {
-			result.Ledger = append(result.Ledger, ledgerView(entry, entry.Edges.Project, entry.Edges.Experiment))
+			result.Ledger = append(result.Ledger, ledgerView(entry, projects[summaryPosition], entry.Edges.Experiment))
 		}
 	}
 
@@ -190,8 +188,11 @@ func (s *Service) Dashboard(ctx context.Context, tenantID int, period, projectPu
 			return Dashboard{}, err
 		}
 	}
-	for _, point := range daily {
-		result.Daily = append(result.Daily, *point)
+	for date, totals := range daily {
+		result.Daily = append(result.Daily, DailyPoint{
+			Date: date, ReservedMilli: totals.ReservedMilli, ChargedMilli: totals.ChargedMilli,
+			CreditsMilli: totals.CreditsMilli, DebitsMilli: totals.DebitsMilli,
+		})
 	}
 	sort.Slice(result.Daily, func(i, j int) bool { return result.Daily[i].Date < result.Daily[j].Date })
 	for backend, breakdown := range backends {
@@ -328,6 +329,14 @@ func existingAdjustment(entry *ent.BudgetEntry, projectRecord *ent.Project, amou
 	return AdjustmentResult{Entry: ledgerView(entry, projectRecord, entry.Edges.Experiment), Idempotent: true}, nil
 }
 
+func dashboardLocation(timezone string) *time.Location {
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		return time.UTC
+	}
+	return location
+}
+
 func validPeriod(value string) bool {
 	if len(value) != 7 {
 		return false
@@ -353,26 +362,6 @@ func applyEntry(totals *Totals, entry *ent.BudgetEntry) error {
 		return add(&totals.DebitsMilli, entry.AmountMilli)
 	default:
 		return fmt.Errorf("unsupported budget entry kind %q", entry.Kind)
-	}
-}
-
-func applyDaily(point *DailyPoint, entry *ent.BudgetEntry) error {
-	switch entry.Kind {
-	case "reservation", "release":
-		return add(&point.ReservedMilli, entry.AmountMilli)
-	case "charge":
-		return add(&point.ChargedMilli, entry.AmountMilli)
-	case "adjustment":
-		if entry.AmountMilli < 0 {
-			credit, err := negate(entry.AmountMilli)
-			if err != nil {
-				return err
-			}
-			return add(&point.CreditsMilli, credit)
-		}
-		return add(&point.DebitsMilli, entry.AmountMilli)
-	default:
-		return nil
 	}
 }
 

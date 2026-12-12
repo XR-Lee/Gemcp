@@ -53,7 +53,7 @@ func (e *OperationError) Error() string {
 			return fmt.Sprintf("AutoDL %s failed: %s", e.Operation, detail)
 		}
 		detail := strings.TrimSpace(providerErr.Code)
-		message := boundedProviderMessage(providerErr.Message)
+		message := validation.BoundedMessage(providerErr.Message, 240)
 		if detail == "" {
 			detail = "Provider error"
 		}
@@ -71,15 +71,6 @@ func (e *OperationError) Error() string {
 func isElasticAccessDenied(err error) bool {
 	var providerErr *autodl.ProviderError
 	return errors.As(err, &providerErr) && strings.Contains(providerErr.Message, "无当前资源访问权限")
-}
-
-func boundedProviderMessage(message string) string {
-	message = strings.Join(strings.Fields(message), " ")
-	runes := []rune(message)
-	if len(runes) > 240 {
-		return string(runes[:240]) + "..."
-	}
-	return message
 }
 
 func (e *OperationError) Unwrap() error { return e.Cause }

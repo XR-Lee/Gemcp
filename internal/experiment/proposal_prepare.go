@@ -36,6 +36,7 @@ import (
 	"github.com/XR-Lee/Gemcp/internal/provider"
 	"github.com/XR-Lee/Gemcp/internal/sourcearchive"
 	"github.com/XR-Lee/Gemcp/internal/sshcloud"
+	"github.com/XR-Lee/Gemcp/internal/validation"
 	"github.com/XR-Lee/Gemcp/internal/workspacecatalog"
 	"github.com/google/uuid"
 )
@@ -760,7 +761,7 @@ func (s *Service) proposalChecks(ctx context.Context, resolved proposalResolved)
 	}
 	status, err := s.runtimeReader.Status(ctx)
 	if err != nil {
-		add("runtime", ProposalCheckFail, "Runtime status query failed", proposalBounded(err.Error(), 240))
+		add("runtime", ProposalCheckFail, "Runtime status query failed", validation.BoundedMessage(err.Error(), 240))
 	} else {
 		if !status.SchedulerEnabled {
 			add("scheduler", ProposalCheckWarn, "Scheduler dispatch is disabled", "The Experiment will remain queued until GEMCP_SCHEDULER_ENABLED=true is set and Gemcp is restarted.")
@@ -797,7 +798,7 @@ func (s *Service) proposalChecks(ctx context.Context, resolved proposalResolved)
 	}
 	active, activeErr := s.client.Experiment.Query().Where(entexperiment.ProjectIDEQ(resolved.project.ID), entexperiment.StateIn("provisioning", "running", "cancelling", "collecting")).Count(ctx)
 	if activeErr != nil {
-		add("concurrency", ProposalCheckFail, "Project concurrency could not be checked", proposalBounded(activeErr.Error(), 240))
+		add("concurrency", ProposalCheckFail, "Project concurrency could not be checked", validation.BoundedMessage(activeErr.Error(), 240))
 	} else if active >= resolved.project.MaxConcurrency {
 		add("concurrency", ProposalCheckWarn, "Project concurrency is currently full", "The Experiment can remain queued until a slot is available.")
 	} else {
@@ -810,17 +811,17 @@ func (s *Service) proposalChecks(ctx context.Context, resolved proposalResolved)
 		archive, archiveErr := s.archiver.ArchiveCommit(archiveCtx, resolved.repository.ID, resolved.commitSHA, s.proposalConfig.SourceMaxBytes)
 		cancel()
 		if archiveErr != nil {
-			add("source_archive", ProposalCheckFail, "Commit archive could not be generated", proposalBounded(archiveErr.Error(), 320))
+			add("source_archive", ProposalCheckFail, "Commit archive could not be generated", validation.BoundedMessage(archiveErr.Error(), 320))
 		} else {
 			inspection, inspectErr := sourcearchive.Inspect(archive, s.proposalConfig.SourceMaxBytes)
 			closeErr := archive.Close()
 			if inspectErr != nil {
-				add("source_archive", ProposalCheckFail, "Commit archive failed safety validation", proposalBounded(inspectErr.Error(), 320))
+				add("source_archive", ProposalCheckFail, "Commit archive failed safety validation", validation.BoundedMessage(inspectErr.Error(), 320))
 			} else {
 				add("source_archive", ProposalCheckPass, "Commit archive is readable and safe", fmt.Sprintf("%d entries, %d compressed bytes, %d payload bytes.", inspection.Entries, inspection.CompressedBytes, inspection.PayloadBytes))
 			}
 			if closeErr != nil {
-				add("source_cleanup", ProposalCheckWarn, "Temporary archive cleanup reported an error", proposalBounded(closeErr.Error(), 240))
+				add("source_cleanup", ProposalCheckWarn, "Temporary archive cleanup reported an error", validation.BoundedMessage(closeErr.Error(), 240))
 			}
 		}
 	}
@@ -851,12 +852,12 @@ func (s *Service) proposalBudgetCheck(ctx context.Context, resolved proposalReso
 	}
 	period, err := budgetPeriod(s.now().UTC(), resolved.project.Timezone)
 	if err != nil {
-		add("budget", ProposalCheckFail, "Project billing timezone is invalid", proposalBounded(err.Error(), 240))
+		add("budget", ProposalCheckFail, "Project billing timezone is invalid", validation.BoundedMessage(err.Error(), 240))
 		return
 	}
 	entries, err := s.client.BudgetEntry.Query().Where(budgetentry.ProjectIDEQ(resolved.project.ID), budgetentry.PeriodEQ(period)).All(ctx)
 	if err != nil {
-		add("budget", ProposalCheckFail, "Budget ledger could not be read", proposalBounded(err.Error(), 240))
+		add("budget", ProposalCheckFail, "Budget ledger could not be read", validation.BoundedMessage(err.Error(), 240))
 		return
 	}
 	committed := int64(0)
@@ -869,7 +870,7 @@ func (s *Service) proposalBudgetCheck(ctx context.Context, resolved proposalReso
 	}
 	available := resolved.project.MonthlyBudgetMilli - committed
 	if available < resolved.reservation {
-		add("budget", ProposalCheckFail, "Project budget cannot reserve the proposal", fmt.Sprintf("Available is %d milli-CNY; reservation requires %d.", max64(available, 0), resolved.reservation))
+		add("budget", ProposalCheckFail, "Project budget cannot reserve the proposal", fmt.Sprintf("Available is %d milli-CNY; reservation requires %d.", max(available, 0), resolved.reservation))
 		return
 	}
 	add("budget", ProposalCheckPass, "Project budget can reserve the proposal", fmt.Sprintf("Worst-case reservation is %d milli-CNY; %d remains available before reservation.", resolved.reservation, available))
@@ -888,7 +889,7 @@ func (s *Service) proposalAutoDLCheck(ctx context.Context, resolved proposalReso
 	snapshot, err := s.providerReader.QueryResources(queryCtx, resolved.project.TenantID, expectedBackend)
 	cancel()
 	if err != nil {
-		add("provider", ProposalCheckFail, "AutoDL Provider query failed", proposalBounded(err.Error(), 320))
+		add("provider", ProposalCheckFail, "AutoDL Provider query failed", validation.BoundedMessage(err.Error(), 320))
 		return
 	}
 	if snapshot.Provider.Backend != expectedBackend {
@@ -1009,7 +1010,7 @@ func (s *Service) proposalSelfHostedCheck(ctx context.Context, resolved proposal
 		selfhostednode.HasProjectAccessWith(nodeprojectaccess.ProjectIDEQ(resolved.project.ID), nodeprojectaccess.StatusEQ(nodeprojectaccess.StatusActive)),
 	).Order(ent.Asc(selfhostednode.FieldID)).All(ctx)
 	if err != nil {
-		add("node", ProposalCheckFail, "Eligible Nodes could not be queried", proposalBounded(err.Error(), 240))
+		add("node", ProposalCheckFail, "Eligible Nodes could not be queried", validation.BoundedMessage(err.Error(), 240))
 		return
 	}
 	for _, node := range nodes {
@@ -1024,7 +1025,7 @@ func (s *Service) proposalSelfHostedCheck(ctx context.Context, resolved proposal
 			nodeassignment.NodeIDEQ(node.ID), nodeassignment.StateIn(nodeassignment.StateStarting, nodeassignment.StateRunning, nodeassignment.StateStopping, nodeassignment.StateCollecting),
 		).Exist(ctx)
 		if err != nil {
-			add("node", ProposalCheckFail, "Node Assignment state could not be queried", proposalBounded(err.Error(), 240))
+			add("node", ProposalCheckFail, "Node Assignment state could not be queried", validation.BoundedMessage(err.Error(), 240))
 			return
 		}
 		if !busy {
@@ -1053,7 +1054,7 @@ func (s *Service) proposalSSHCloudCheck(ctx context.Context, resolved proposalRe
 		cloudsshnode.HasProjectAccessWith(cloudsshprojectaccess.ProjectIDEQ(resolved.project.ID), cloudsshprojectaccess.StatusEQ(cloudsshprojectaccess.StatusActive)),
 	).Order(ent.Asc(cloudsshnode.FieldID)).All(ctx)
 	if err != nil {
-		add("node", ProposalCheckFail, "Cloud SSH nodes could not be queried", proposalBounded(err.Error(), 240))
+		add("node", ProposalCheckFail, "Cloud SSH nodes could not be queried", validation.BoundedMessage(err.Error(), 240))
 		return
 	}
 	for _, node := range nodes {
@@ -1062,7 +1063,7 @@ func (s *Service) proposalSSHCloudCheck(ctx context.Context, resolved proposalRe
 			cloudsshassignment.StateIn(cloudsshassignment.StateStarting, cloudsshassignment.StateRunning, cloudsshassignment.StateStopping, cloudsshassignment.StateCollecting),
 		).Exist(ctx)
 		if busyErr != nil {
-			add("node", ProposalCheckFail, "Cloud SSH Assignment state could not be queried", proposalBounded(busyErr.Error(), 240))
+			add("node", ProposalCheckFail, "Cloud SSH Assignment state could not be queried", validation.BoundedMessage(busyErr.Error(), 240))
 			return
 		}
 		if !busy {
@@ -1350,7 +1351,7 @@ func (s *Service) proposalRequiredMarkerCheck(resolved proposalResolved, add fun
 		}
 		absent, err := datasetcatalog.ProbeRequiredMarkers(binding.CanonicalRoot, binding.RequiredMarkers)
 		if err != nil {
-			add("required_markers", ProposalCheckFail, "Required dataset markers could not be probed", proposalBounded(err.Error(), 240))
+			add("required_markers", ProposalCheckFail, "Required dataset markers could not be probed", validation.BoundedMessage(err.Error(), 240))
 			return
 		}
 		if len(absent) > 0 {
@@ -1518,26 +1519,3 @@ func proposalChecksEligible(checks []ProposalCheck) bool {
 }
 
 func milliCNY(value int64) string { return fmt.Sprintf("%d.%03d", value/1000, value%1000) }
-
-func proposalBounded(value string, maximum int) string {
-	value = strings.Join(strings.Fields(value), " ")
-	runes := []rune(value)
-	if len(runes) <= maximum {
-		return value
-	}
-	return string(runes[:maximum]) + "..."
-}
-
-func minInt(left, right int) int {
-	if left < right {
-		return left
-	}
-	return right
-}
-
-func max64(left, right int64) int64 {
-	if left > right {
-		return left
-	}
-	return right
-}

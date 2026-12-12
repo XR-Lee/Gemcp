@@ -47,11 +47,7 @@ func (h *ProviderHandlers) Query(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 25*time.Second)
 	defer cancel()
 	view, err := h.service.QueryResources(ctx, principal.TenantID, c.Query("backend"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": view})
+	writeData(c, http.StatusOK, view, err, h.writeError)
 }
 
 func (h *ProviderHandlers) Configure(c *gin.Context) {
@@ -67,11 +63,7 @@ func (h *ProviderHandlers) Configure(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 25*time.Second)
 	defer cancel()
 	view, err := h.service.Configure(ctx, principal.TenantID, principal.UserPublicID, input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": view})
+	writeData(c, http.StatusOK, view, err, h.writeError)
 }
 
 func (h *ProviderHandlers) Deployment(c *gin.Context) {
@@ -82,11 +74,7 @@ func (h *ProviderHandlers) Deployment(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 20*time.Second)
 	defer cancel()
 	view, err := h.service.Deployment(ctx, principal.TenantID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": view})
+	writeData(c, http.StatusOK, view, err, h.writeError)
 }
 
 func ownerPrincipal(c *gin.Context) (principalView, bool) {
