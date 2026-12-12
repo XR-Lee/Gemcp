@@ -76,6 +76,12 @@ func (s *Service) Get(ctx context.Context, principal agentauth.Principal, experi
 	if err := s.attachClosableRun(ctx, record, &views[0]); err != nil {
 		return View{}, err
 	}
+	stopReason := ""
+	if views[0].BackendObservation != nil {
+		stopReason = views[0].BackendObservation.StopReason
+	}
+	applyAttention(&views[0], stopReason)
+	views[0].FlexNotice = flexNotice(views[0], stopReason)
 	views[0].Assessment = assessExperiment(views[0])
 	return views[0], nil
 }
@@ -199,10 +205,41 @@ func (s *Service) List(ctx context.Context, principal agentauth.Principal, input
 	for _, record := range records {
 		result.Experiments = append(result.Experiments, makeView(record))
 	}
+	if err := s.attachListAttention(ctx, records, result.Experiments); err != nil {
+		return ListResult{}, err
+	}
 	if err := s.attachGraphState(ctx, principal.ProjectID, records, result.Experiments); err != nil {
 		return ListResult{}, err
 	}
 	return result, nil
+}
+
+func (s *Service) attachListAttention(ctx context.Context, records []*ent.Experiment, views []View) error {
+	if len(records) == 0 {
+		return nil
+	}
+	ids := make([]int, 0, len(records))
+	index := map[int]int{}
+	for i, record := range records {
+		ids = append(ids, record.ID)
+		index[record.ID] = i
+	}
+	resources, err := s.client.ProviderResource.Query().Where(providerresource.ExperimentIDIn(ids...)).All(ctx)
+	if err != nil {
+		return err
+	}
+	stopByExperiment := map[int]string{}
+	for _, resource := range resources {
+		if resource.StopReason == nil || strings.TrimSpace(*resource.StopReason) == "" {
+			continue
+		}
+		stopByExperiment[resource.ExperimentID] = strings.TrimSpace(*resource.StopReason)
+	}
+	for i := range views {
+		applyAttention(&views[i], stopByExperiment[records[i].ID])
+		views[i].FlexNotice = nil
+	}
+	return nil
 }
 
 func (s *Service) attachGraphState(ctx context.Context, projectID int, records []*ent.Experiment, views []View) error {

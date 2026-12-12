@@ -27,6 +27,7 @@ import {
   type AgentToken,
   type AgentTokenIssue,
   type AgentTokenList,
+  type FlexLease,
   type Project,
   type RuntimeStatus,
 } from '../api'
@@ -34,7 +35,7 @@ import { localizedState, useI18n } from '../i18n'
 import { projectAgentSetupPrompt } from '../projectAgentSetupPrompt'
 import AgentReadinessPanel from './AgentReadinessPanel.vue'
 
-const props = defineProps<{ active: boolean; project: Project | null; runtime?: RuntimeStatus | null }>()
+const props = defineProps<{ active: boolean; project: Project | null; runtime?: RuntimeStatus | null; edition?: string | null }>()
 const emit = defineEmits<{ unauthorized: []; openNodes: [] }>()
 
 const data = ref<AgentTokenList | null>(null)
@@ -56,6 +57,19 @@ const copied = ref('')
 const guideDialog = ref(false)
 const guideError = ref('')
 const revokeTarget = ref<AgentToken | null>(null)
+const leaseTarget = ref<AgentToken | null>(null)
+const leaseSaving = ref(false)
+const leaseError = ref('')
+const leaseForm = reactive({
+  perRunMilli: 5000,
+  periodMilli: 100000,
+  priceToMilli: 3600,
+  maxGpuNum: 1,
+  gpuNames: 'RTX 4090',
+  imageUUIDs: '',
+  regions: '',
+  expiresAt: '',
+})
 const revoking = ref(false)
 const enrollmentRevokeTarget = ref<AgentEnrollment | null>(null)
 const revokingEnrollment = ref(false)
@@ -384,6 +398,79 @@ function statusLabel(value: string) {
   return localizedState(value)
 }
 
+const flexLeaseEnabled = computed(() => props.edition === 'autodl-train')
+
+function splitList(value: string) {
+  return value.split(/[,;\n]+/).map((item) => item.trim()).filter(Boolean)
+}
+
+function leaseLabel(token: AgentToken) {
+  if (!token.flex_lease) return t('No lease', '无租约')
+  return t('Lease until', '租约至') + ' ' + dateTime(token.flex_lease.expires_at)
+}
+
+function openLease(token: AgentToken) {
+  leaseTarget.value = token
+  leaseError.value = ''
+  const lease = token.flex_lease
+  leaseForm.perRunMilli = lease?.per_run_milli || Math.min(props.project?.max_experiment_milli || 5000, 5000)
+  leaseForm.periodMilli = lease?.period_milli || Math.min(props.project?.monthly_budget_milli || 100000, 100000)
+  leaseForm.priceToMilli = lease?.price_to_milli || 3600
+  leaseForm.maxGpuNum = lease?.max_gpu_num || 1
+  leaseForm.gpuNames = lease?.gpu_names?.join(', ') || ''
+  leaseForm.imageUUIDs = lease?.image_uuids?.join(', ') || ''
+  leaseForm.regions = lease?.regions?.join(', ') || ''
+  const expiry = lease?.expires_at ? new Date(lease.expires_at) : new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  leaseForm.expiresAt = `${expiry.getFullYear()}-${pad(expiry.getMonth() + 1)}-${pad(expiry.getDate())}T${pad(expiry.getHours())}:${pad(expiry.getMinutes())}`
+}
+
+async function saveLease() {
+  if (!props.project || !leaseTarget.value || leaseSaving.value) return
+  const expires = new Date(leaseForm.expiresAt)
+  if (Number.isNaN(expires.getTime())) {
+    leaseError.value = t('Expiry must be a valid time.', '到期时间无效。')
+    return
+  }
+  const lease: FlexLease = {
+    per_run_milli: Number(leaseForm.perRunMilli),
+    period_milli: Number(leaseForm.periodMilli),
+    price_to_milli: Number(leaseForm.priceToMilli),
+    max_gpu_num: Number(leaseForm.maxGpuNum),
+    gpu_names: splitList(leaseForm.gpuNames),
+    image_uuids: splitList(leaseForm.imageUUIDs),
+    regions: splitList(leaseForm.regions),
+    expires_at: expires.toISOString(),
+  }
+  if (!lease.regions?.length) delete lease.regions
+  leaseSaving.value = true
+  leaseError.value = ''
+  try {
+    const updated = await api.setFlexLease(props.project.id, leaseTarget.value.id, lease)
+    if (data.value) data.value.tokens = data.value.tokens.map((item) => item.id === updated.id ? updated : item)
+    leaseTarget.value = null
+  } catch (caught) {
+    leaseError.value = caught instanceof APIError ? caught.message : t('Could not save the flex lease.', '无法保存弹性租约。')
+  } finally {
+    leaseSaving.value = false
+  }
+}
+
+async function clearLease() {
+  if (!props.project || !leaseTarget.value || leaseSaving.value) return
+  leaseSaving.value = true
+  leaseError.value = ''
+  try {
+    const updated = await api.clearFlexLease(props.project.id, leaseTarget.value.id)
+    if (data.value) data.value.tokens = data.value.tokens.map((item) => item.id === updated.id ? updated : item)
+    leaseTarget.value = null
+  } catch (caught) {
+    leaseError.value = caught instanceof APIError ? caught.message : t('Could not clear the flex lease.', '无法清除弹性租约。')
+  } finally {
+    leaseSaving.value = false
+  }
+}
+
 let enrollmentRefreshTimer: number | undefined
 onMounted(() => {
   enrollmentRefreshTimer = window.setInterval(() => {
@@ -474,17 +561,18 @@ watch(() => [props.active, props.project?.id] as const, ([active, projectID]) =>
         <div class="section-heading"><div><h2>{{ t('Project tokens', 'Project Token') }}</h2><p>{{ data?.truncated ? t('Latest 200 records. Secret values are never recoverable.', '仅显示最新 200 条；secret 值无法恢复。') : t('Prefixes, scopes, expiry and observed use. Secret values are never recoverable.', '显示前缀、scope、过期时间和使用记录；secret 值无法恢复。') }}</p></div></div>
         <div v-if="data?.tokens.length" class="table-scroll">
           <table class="data-table agent-table">
-            <thead><tr><th>{{ t('Status', '状态') }}</th><th>{{ t('Label', '标签') }}</th><th>{{ t('Prefix', '前缀') }}</th><th>Scopes</th><th>{{ t('Expires', '过期时间') }}</th><th>{{ t('Last used', '最后使用') }}</th><th>{{ t('Created', '创建时间') }}</th><th>{{ t('Actions', '操作') }}</th></tr></thead>
+            <thead><tr><th>{{ t('Status', '状态') }}</th><th>{{ t('Label', '标签') }}</th><th>{{ t('Prefix', '前缀') }}</th><th>Scopes</th><th v-if="flexLeaseEnabled">{{ t('Flex lease', '弹性租约') }}</th><th>{{ t('Expires', '过期时间') }}</th><th>{{ t('Last used', '最后使用') }}</th><th>{{ t('Created', '创建时间') }}</th><th>{{ t('Actions', '操作') }}</th></tr></thead>
             <tbody>
               <tr v-for="item in data.tokens" :key="item.id">
                 <td><span class="state-badge" :data-state="item.status"><span />{{ statusLabel(item.status) }}</span></td>
                 <td><strong>{{ item.label }}</strong></td>
                 <td><code>{{ item.prefix }}</code></td>
                 <td><div class="scope-list"><span v-for="scope in item.scopes" :key="scope">{{ scope }}</span></div></td>
+                <td v-if="flexLeaseEnabled"><span :data-flex-lease="item.flex_lease ? 'set' : 'none'">{{ leaseLabel(item) }}</span></td>
                 <td>{{ item.expires_at ? dateTime(item.expires_at) : t('No expiry', '永不过期') }}</td>
                 <td>{{ dateTime(item.last_used_at) }}</td>
                 <td>{{ dateTime(item.created_at) }}</td>
-                <td><div class="row-actions"><button class="icon-button" type="button" :title="t('Edit Agent scopes', '编辑 Agent scope')" :disabled="item.status !== 'active'" @click="openScopes(item)"><ShieldCheck :size="16" /></button><button class="icon-button danger-icon" type="button" :title="t('Revoke Agent token', '撤销 Agent Token')" :disabled="item.status === 'revoked'" @click="revokeTarget = item"><Trash2 :size="16" /></button></div></td>
+                <td><div class="row-actions"><button v-if="flexLeaseEnabled" class="secondary-button small-button" type="button" :title="t('Set or clear the flex lease', '设置或清除弹性租约')" :disabled="item.status !== 'active'" @click="openLease(item)">{{ t('Lease', '租约') }}</button><button class="icon-button" type="button" :title="t('Edit Agent scopes', '编辑 Agent scope')" :disabled="item.status !== 'active'" @click="openScopes(item)"><ShieldCheck :size="16" /></button><button class="icon-button danger-icon" type="button" :title="t('Revoke Agent token', '撤销 Agent Token')" :disabled="item.status === 'revoked'" @click="revokeTarget = item"><Trash2 :size="16" /></button></div></td>
               </tr>
             </tbody>
           </table>
@@ -602,6 +690,32 @@ watch(() => [props.active, props.project?.id] as const, ([active, projectID]) =>
     <section class="modal agent-revoke-modal" role="alertdialog" aria-modal="true" :aria-label="t('Revoke MCP setup link', '撤销 MCP Setup Link')">
       <header><div><p class="eyebrow">{{ t('Enrollment revocation', '撤销注册') }}</p><h2>{{ t('Revoke', '撤销') }} {{ enrollmentRevokeTarget.label }}</h2></div><button class="icon-button" type="button" :title="t('Close setup revocation', '关闭注册撤销')" :disabled="revokingEnrollment" @click="closeEnrollmentRevoke"><X :size="17" /></button></header>
       <div class="agent-revoke-body"><p>{{ t('The setup link will stop working immediately. If it was already claimed but not completed, its provisional Agent Token is revoked too.', 'Setup Link 将立即失效；若已认领但尚未完成，其临时 Agent Token 也会被撤销。') }}</p><div class="agent-reveal-actions"><button class="secondary-button" type="button" :disabled="revokingEnrollment" @click="closeEnrollmentRevoke">{{ t('Keep link', '保留链接') }}</button><button class="danger-button" type="button" :disabled="revokingEnrollment" @click="revokeEnrollment"><LoaderCircle v-if="revokingEnrollment" :size="16" class="spinning" /><Trash2 v-else :size="16" />{{ t('Revoke link', '撤销链接') }}</button></div></div>
+    </section>
+  </div>
+
+  <div v-if="leaseTarget" class="modal-backdrop" @click.self="leaseTarget = null">
+    <section class="modal agent-token-modal" role="dialog" aria-modal="true" :aria-label="t('Flex lease', '弹性租约')">
+      <header><div><p class="eyebrow">{{ t('Standing authorization', '长期授权') }}</p><h2>{{ t('Flex lease', '弹性租约') }} · {{ leaseTarget.label }}</h2></div><button class="icon-button" type="button" :disabled="leaseSaving" :title="t('Close flex lease', '关闭弹性租约')" @click="leaseTarget = null"><X :size="17" /></button></header>
+      <form class="dialog-form agent-token-form" @submit.prevent="saveLease">
+        <p class="form-note">{{ t('This uses the existing flex-lease API. Caps cannot exceed the Project per-run cap or monthly budget. The Agent cannot set this lease or lower the price ceiling.', '这里走已有的 flex-lease 接口。上限不能超过 Project 的单次帽和月预算。Agent 不能设置租约，也不能压低价格上限。') }}</p>
+        <p v-if="!leaseTarget.flex_lease" class="form-note">{{ t('No lease is set. Flex records a proposal and does not spend until you save one.', '没有租约。flex 只会登记提案，保存租约之前不会花钱。') }}</p>
+        <div class="form-grid two-columns">
+          <label>{{ t('Per-run cap (milli-CNY)', '单次上限（毫元）') }}<input v-model.number="leaseForm.perRunMilli" type="number" min="1" required /></label>
+          <label>{{ t('Period cap (milli-CNY)', '周期上限（毫元）') }}<input v-model.number="leaseForm.periodMilli" type="number" min="1" required /></label>
+          <label>{{ t('Price ceiling (milli-CNY / GPU-hour)', '价格上限（毫元 / GPU 小时）') }}<input v-model.number="leaseForm.priceToMilli" type="number" min="1" required /></label>
+          <label>{{ t('Max GPUs', '最多 GPU 数') }}<input v-model.number="leaseForm.maxGpuNum" type="number" min="1" max="8" required /></label>
+        </div>
+        <label>{{ t('Allowed GPU names', '允许的 GPU') }}<input v-model="leaseForm.gpuNames" required spellcheck="false" placeholder="RTX 4090" /></label>
+        <label>{{ t('Allowed image UUIDs', '允许的镜像 UUID') }}<input v-model="leaseForm.imageUUIDs" required spellcheck="false" /></label>
+        <label>{{ t('Allowed Public Elastic regions', '允许的公有弹性区域') }}<input v-model="leaseForm.regions" spellcheck="false" placeholder="westDC2, westDC3" /></label>
+        <label>{{ t('Expires', '到期时间') }}<input v-model="leaseForm.expiresAt" type="datetime-local" required /></label>
+        <p class="form-note">{{ t('Project caps are', 'Project 上限是') }} {{ props.project?.max_experiment_milli ?? 0 }} / {{ props.project?.monthly_budget_milli ?? 0 }} {{ t('milli-CNY. Regions are optional. A listed region can be used only when the named region has no stock, and the actual region is written into the confirmation.', '毫元。区域可选。只有点名区域没货时才会改放到名单里的另一个区域，实际区域会写进确认摘要。') }}</p>
+        <div v-if="leaseError" class="form-error" role="alert">{{ leaseError }}</div>
+        <div class="agent-reveal-actions">
+          <button class="danger-button" type="button" :disabled="leaseSaving || !leaseTarget.flex_lease" @click="clearLease">{{ t('Clear lease', '清除租约') }}</button>
+          <button class="primary-button" type="submit" :disabled="leaseSaving"><LoaderCircle v-if="leaseSaving" :size="16" class="spinning" />{{ t('Save lease', '保存租约') }}</button>
+        </div>
+      </form>
     </section>
   </div>
 
