@@ -22,11 +22,7 @@ func (h *RuntimeHandlers) Status(c *gin.Context) {
 		return
 	}
 	result, err := h.operations.Status(c.Request.Context())
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *RuntimeHandlers) List(c *gin.Context) {
@@ -35,11 +31,7 @@ func (h *RuntimeHandlers) List(c *gin.Context) {
 		return
 	}
 	result, err := h.operations.List(c.Request.Context(), principal.TenantID)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *RuntimeHandlers) Stop(c *gin.Context) {
@@ -48,11 +40,7 @@ func (h *RuntimeHandlers) Stop(c *gin.Context) {
 		return
 	}
 	result, err := h.operations.RequestStop(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusAccepted, gin.H{"data": result})
+	writeData(c, http.StatusAccepted, result, err, h.writeError)
 }
 
 func (h *RuntimeHandlers) EmergencyStop(c *gin.Context) {
@@ -68,11 +56,7 @@ func (h *RuntimeHandlers) EmergencyStop(c *gin.Context) {
 		return
 	}
 	result, err := h.operations.EmergencyStop(c.Request.Context(), principal.TenantID, principal.UserPublicID)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusAccepted, gin.H{"data": result})
+	writeData(c, http.StatusAccepted, result, err, h.writeError)
 }
 
 func (h *RuntimeHandlers) writeError(c *gin.Context, err error) {

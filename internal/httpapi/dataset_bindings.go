@@ -23,11 +23,7 @@ func (h *DatasetBindingHandlers) List(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerList(c.Request.Context(), principal.TenantID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result.Bindings})
+	writeData(c, http.StatusOK, result.Bindings, err, h.writeError)
 }
 
 func (h *DatasetBindingHandlers) Create(c *gin.Context) {
@@ -41,11 +37,7 @@ func (h *DatasetBindingHandlers) Create(c *gin.Context) {
 		return
 	}
 	view, err := h.service.OwnerRegister(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"data": view})
+	writeData(c, http.StatusCreated, view, err, h.writeError)
 }
 
 func (h *DatasetBindingHandlers) Sources(c *gin.Context) {
@@ -61,11 +53,7 @@ func (h *DatasetBindingHandlers) Remove(c *gin.Context) {
 		return
 	}
 	view, err := h.service.OwnerRemove(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("bindingID"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": view})
+	writeData(c, http.StatusOK, view, err, h.writeError)
 }
 
 func (h *DatasetBindingHandlers) writeError(c *gin.Context, err error) {

@@ -36,11 +36,7 @@ func (h *NodeHandlers) List(c *gin.Context) {
 		return
 	}
 	result, err := h.service.List(c.Request.Context(), principal.TenantID)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *NodeHandlers) IssueEnrollment(c *gin.Context) {
@@ -54,11 +50,7 @@ func (h *NodeHandlers) IssueEnrollment(c *gin.Context) {
 		return
 	}
 	result, err := h.service.IssueEnrollment(c.Request.Context(), principal.TenantID, principal.UserPublicID, input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"data": result})
+	writeData(c, http.StatusCreated, result, err, h.writeError)
 }
 
 func (h *NodeHandlers) ClaimEnrollment(c *gin.Context) {
@@ -68,11 +60,7 @@ func (h *NodeHandlers) ClaimEnrollment(c *gin.Context) {
 		return
 	}
 	result, err := h.service.ClaimEnrollment(c.Request.Context(), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *NodeHandlers) ApproveEnrollment(c *gin.Context) {
@@ -86,11 +74,7 @@ func (h *NodeHandlers) ApproveEnrollment(c *gin.Context) {
 		return
 	}
 	result, err := h.service.ApproveEnrollment(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *NodeHandlers) RevokeEnrollment(c *gin.Context) {
@@ -99,11 +83,7 @@ func (h *NodeHandlers) RevokeEnrollment(c *gin.Context) {
 		return
 	}
 	result, err := h.service.RevokeEnrollment(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *NodeHandlers) ListRuntimeConfigs(c *gin.Context) {
@@ -116,11 +96,7 @@ func (h *NodeHandlers) ListRuntimeConfigs(c *gin.Context) {
 		return
 	}
 	result, err := h.assignments.ListRuntimeConfigs(c.Request.Context(), principal.TenantID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *NodeHandlers) CreateRuntimeConfig(c *gin.Context) {
@@ -138,11 +114,7 @@ func (h *NodeHandlers) CreateRuntimeConfig(c *gin.Context) {
 		return
 	}
 	result, err := h.assignments.CreateRuntimeConfig(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"data": result})
+	writeData(c, http.StatusCreated, result, err, h.writeError)
 }
 
 func (h *NodeHandlers) EnableTrustedWorkspace(c *gin.Context) {
@@ -160,11 +132,7 @@ func (h *NodeHandlers) EnableTrustedWorkspace(c *gin.Context) {
 		return
 	}
 	result, err := h.assignments.EnableTrustedWorkspace(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *NodeHandlers) DisableTrustedWorkspace(c *gin.Context) {
@@ -177,11 +145,7 @@ func (h *NodeHandlers) DisableTrustedWorkspace(c *gin.Context) {
 		return
 	}
 	result, err := h.assignments.DisableTrustedWorkspace(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("node_id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *NodeHandlers) Sync(c *gin.Context) {
@@ -196,11 +160,7 @@ func (h *NodeHandlers) Sync(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Sync(c.Request.Context(), token, input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *NodeHandlers) Source(c *gin.Context) {

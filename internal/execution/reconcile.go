@@ -12,6 +12,7 @@ import (
 	"github.com/XR-Lee/Gemcp/ent/providerresource"
 	"github.com/XR-Lee/Gemcp/internal/autodl"
 	"github.com/XR-Lee/Gemcp/internal/runner"
+	"github.com/XR-Lee/Gemcp/internal/validation"
 )
 
 func (e *Engine) step(ctx context.Context, experimentID int) error {
@@ -467,12 +468,7 @@ func safeError(err error) string {
 	if err == nil {
 		return ""
 	}
-	value := strings.Join(strings.Fields(err.Error()), " ")
-	runes := []rune(value)
-	if len(runes) > 512 {
-		value = string(runes[:512]) + "..."
-	}
-	return value
+	return validation.BoundedMessage(err.Error(), 512)
 }
 
 func isTerminalExperiment(state string) bool {

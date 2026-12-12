@@ -181,3 +181,30 @@ func TestFinanceValidationAndTenantIsolation(t *testing.T) {
 		t.Fatalf("tenant isolation error=%v", err)
 	}
 }
+
+func TestDashboardDailyTotalsUseEachProjectsTimezone(t *testing.T) {
+	f := newFinanceFixture(t)
+	ctx := t.Context()
+	// After the spring DST change this is midnight in Los Angeles, and the
+	// previous evening in Honolulu. Invalid legacy zones use UTC.
+	stamp := time.Date(2026, 3, 9, 7, 30, 0, 0, time.UTC)
+	for name, zone := range map[string]string{"west": "America/Los_Angeles", "island": "Pacific/Honolulu", "legacy": "Invalid/Zone"} {
+		project := f.client.Project.Create().SetTenantID(f.tenant.ID).SetName(name).SetSlug(name).
+			SetMonthlyBudgetMilli(100).SetMaxExperimentMilli(10).SetTimezone(zone).SaveX(ctx)
+		f.client.BudgetEntry.Create().SetTenantID(f.tenant.ID).SetProjectID(project.ID).SetKind("adjustment").
+			SetPeriod("2026-03").SetAmountMilli(-1).SetDescription(name).SetCreatedAt(stamp).ExecX(ctx)
+	}
+	got, err := f.service.Dashboard(ctx, f.tenant.ID, "2026-03", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Daily) != 2 || got.Daily[0].Date != "2026-03-08" || got.Daily[0].CreditsMilli != 1 ||
+		got.Daily[1].Date != "2026-03-09" || got.Daily[1].CreditsMilli != 2 {
+		t.Fatalf("daily totals = %+v", got.Daily)
+	}
+	for _, entry := range got.Ledger {
+		if entry.ProjectName != entry.Description {
+			t.Fatalf("ledger project = %q, want %q", entry.ProjectName, entry.Description)
+		}
+	}
+}

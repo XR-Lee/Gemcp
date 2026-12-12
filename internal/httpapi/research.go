@@ -24,11 +24,7 @@ func (h *ResearchHandlers) Get(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerWorkspace(c.Request.Context(), principal.TenantID, c.Param("id"), c.Query("study_id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ResearchHandlers) Catalog(c *gin.Context) {
@@ -38,11 +34,7 @@ func (h *ResearchHandlers) Catalog(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerCatalog(c.Request.Context(), principal.TenantID, c.Param("id"), c.Query("repository_id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ResearchHandlers) Update(c *gin.Context) {
@@ -61,11 +53,7 @@ func (h *ResearchHandlers) Update(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerUpdate(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ResearchHandlers) CloseRun(c *gin.Context) {
@@ -79,11 +67,7 @@ func (h *ResearchHandlers) CloseRun(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerCloseRun(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ResearchHandlers) PlanSync(c *gin.Context) {
@@ -97,11 +81,7 @@ func (h *ResearchHandlers) PlanSync(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerExportPlanSync(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ResearchHandlers) writeError(c *gin.Context, err error) {

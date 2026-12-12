@@ -14,6 +14,7 @@ import (
 	"github.com/XR-Lee/Gemcp/internal/execution"
 	"github.com/XR-Lee/Gemcp/internal/notification"
 	"github.com/XR-Lee/Gemcp/internal/servicehealth"
+	"github.com/XR-Lee/Gemcp/internal/validation"
 )
 
 type Config struct {
@@ -252,7 +253,7 @@ func (s *Service) recordError(resourceID int, requestIDs map[string]string, caus
 	if err != nil {
 		return err
 	}
-	_, updateErr := record.Update().SetLastError(boundError(cause)).SetRequestIds(merge(record.RequestIds, requestIDs)).Save(ctx)
+	_, updateErr := record.Update().SetLastError(validation.BoundedMessage(cause.Error(), 512)).SetRequestIds(merge(record.RequestIds, requestIDs)).Save(ctx)
 	if updateErr != nil {
 		return errors.Join(cause, updateErr)
 	}
@@ -280,15 +281,6 @@ func merge(existing, incoming map[string]string) map[string]string {
 		}
 	}
 	return result
-}
-
-func boundError(err error) string {
-	value := strings.Join(strings.Fields(err.Error()), " ")
-	runes := []rune(value)
-	if len(runes) > 512 {
-		value = string(runes[:512]) + "..."
-	}
-	return value
 }
 
 func terminalExperiment(state string) bool {

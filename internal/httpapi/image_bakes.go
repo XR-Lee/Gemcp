@@ -25,11 +25,7 @@ func (h *ImageBakeHandlers) Options(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerOptions(c.Request.Context(), principal.TenantID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ImageBakeHandlers) List(c *gin.Context) {
@@ -44,11 +40,7 @@ func (h *ImageBakeHandlers) List(c *gin.Context) {
 		}
 	}
 	result, err := h.service.OwnerList(c.Request.Context(), principal.TenantID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ImageBakeHandlers) Create(c *gin.Context) {
@@ -62,11 +54,7 @@ func (h *ImageBakeHandlers) Create(c *gin.Context) {
 		return
 	}
 	view, err := h.service.OwnerRequest(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"data": view})
+	writeData(c, http.StatusCreated, view, err, h.writeError)
 }
 
 func (h *ImageBakeHandlers) Get(c *gin.Context) {
@@ -75,11 +63,7 @@ func (h *ImageBakeHandlers) Get(c *gin.Context) {
 		return
 	}
 	view, err := h.service.OwnerGet(c.Request.Context(), principal.TenantID, c.Param("id"), c.Param("bakeID"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": view})
+	writeData(c, http.StatusOK, view, err, h.writeError)
 }
 
 func (h *ImageBakeHandlers) Confirm(c *gin.Context) {
@@ -93,11 +77,7 @@ func (h *ImageBakeHandlers) Confirm(c *gin.Context) {
 		return
 	}
 	view, err := h.service.OwnerConfirm(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("bakeID"), input.ConfirmationDigest)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": view})
+	writeData(c, http.StatusOK, view, err, h.writeError)
 }
 
 func (h *ImageBakeHandlers) Cancel(c *gin.Context) {
@@ -106,11 +86,7 @@ func (h *ImageBakeHandlers) Cancel(c *gin.Context) {
 		return
 	}
 	view, err := h.service.OwnerCancel(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("bakeID"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": view})
+	writeData(c, http.StatusOK, view, err, h.writeError)
 }
 
 func (h *ImageBakeHandlers) writeError(c *gin.Context, err error) {
