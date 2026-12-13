@@ -11,6 +11,7 @@ import (
 	"github.com/XR-Lee/Gemcp/ent/attempt"
 	"github.com/XR-Lee/Gemcp/ent/auditevent"
 	"github.com/XR-Lee/Gemcp/ent/diagnosticrun"
+	entexperiment "github.com/XR-Lee/Gemcp/ent/experiment"
 	"github.com/XR-Lee/Gemcp/ent/nodeassignment"
 	entproject "github.com/XR-Lee/Gemcp/ent/project"
 	"github.com/XR-Lee/Gemcp/ent/providerresource"
@@ -32,13 +33,28 @@ func (s *Service) List(ctx context.Context, tenantID int, projectID string, limi
 	}
 	records, err := s.client.DiagnosticRun.Query().Where(
 		diagnosticrun.ProjectIDEQ(projectRecord.ID),
-	).WithExperiment().Order(ent.Desc(diagnosticrun.FieldCreatedAt)).Limit(limit).All(ctx)
+	).Order(ent.Desc(diagnosticrun.FieldCreatedAt)).Limit(limit).
+		WithExperiment(func(q *ent.ExperimentQuery) {
+			q.Select(entexperiment.FieldPublicID, entexperiment.FieldState, entexperiment.FieldFailureCode,
+				entexperiment.FieldFailureReason, entexperiment.FieldMetrics)
+			// Match backendObservation's newest-attempt rule without a query per row.
+			q.WithProviderResources(func(resources *ent.ProviderResourceQuery) {
+				resources.Order(ent.Desc(providerresource.FieldID)).Select(providerresource.FieldState, providerresource.FieldProviderID)
+			})
+			q.WithNodeAssignments(func(assignments *ent.NodeAssignmentQuery) {
+				assignments.Order(ent.Desc(nodeassignment.FieldID)).Select(nodeassignment.FieldState)
+			})
+		}).
+		Select(diagnosticrun.FieldPublicID, diagnosticrun.FieldTenantID, diagnosticrun.FieldExperimentID,
+			diagnosticrun.FieldBackend, diagnosticrun.FieldSuite, diagnosticrun.FieldRequestedBy,
+			diagnosticrun.FieldCreatedAt, diagnosticrun.FieldUpdatedAt).All(ctx)
 	if err != nil {
 		return result, err
 	}
 	result.Runs = make([]RunSummary, 0, len(records))
+	publicID := projectRecord.PublicID.String()
 	for _, record := range records {
-		view, err := s.runSummary(ctx, tenantID, projectRecord.PublicID.String(), record)
+		view, err := runSummary(tenantID, publicID, record)
 		if err != nil {
 			return ListResult{}, err
 		}
@@ -47,7 +63,7 @@ func (s *Service) List(ctx context.Context, tenantID int, projectID string, limi
 	return result, nil
 }
 
-func (s *Service) runSummary(ctx context.Context, tenantID int, projectID string, record *ent.DiagnosticRun) (RunSummary, error) {
+func runSummary(tenantID int, projectID string, record *ent.DiagnosticRun) (RunSummary, error) {
 	var result RunSummary
 	if record.TenantID != tenantID {
 		return result, ErrNotFound
@@ -57,12 +73,16 @@ func (s *Service) runSummary(ctx context.Context, tenantID int, projectID string
 		return result, err
 	}
 	experimentView := experiment.View{
-		ID: experimentRecord.PublicID.String(), State: experimentRecord.State, DesiredState: experimentRecord.DesiredState,
+		ID: experimentRecord.PublicID.String(), State: experimentRecord.State,
 		FailureCode: experimentRecord.FailureCode, FailureReason: experimentRecord.FailureReason, Metrics: experimentRecord.Metrics,
 	}
-	_, cleanupComplete, err := s.backendObservation(ctx, record.Backend, experimentRecord.ID, terminalExperiment(experimentRecord.State))
-	if err != nil {
-		return result, err
+	cleanupComplete := terminalExperiment(experimentRecord.State)
+	if record.Backend == diagnosticrun.BackendSelfHosted {
+		if assignments := experimentRecord.Edges.NodeAssignments; len(assignments) > 0 {
+			cleanupComplete = terminalNodeAssignment(string(assignments[0].State))
+		}
+	} else if resources := experimentRecord.Edges.ProviderResources; len(resources) > 0 {
+		cleanupComplete = providerCleanupComplete(resources[0])
 	}
 	assessment := assess(experimentView, nil, cleanupComplete)
 	assessment.Recommendations = nil
@@ -172,11 +192,10 @@ func (s *Service) backendObservation(ctx context.Context, backend diagnosticrun.
 		if err != nil {
 			return nil, false, err
 		}
-		cleanup := record.State == providerresource.StateDeleted || (record.State == providerresource.StateError && record.ProviderID == nil)
 		return &BackendObservation{
 			Kind: string(backend), ID: record.PublicID.String(), State: string(record.State), Status: record.ProviderStatus,
 			StopReason: record.StopReason, LastError: record.LastError, StopRequestedAt: record.StopRequestedAt, FinishedAt: record.DeletedAt,
-		}, cleanup, nil
+		}, providerCleanupComplete(record), nil
 	}
 	record, err := s.client.NodeAssignment.Query().Where(
 		nodeassignment.ExperimentIDEQ(experimentID),
@@ -318,6 +337,10 @@ func terminalExperiment(state string) bool {
 	default:
 		return false
 	}
+}
+
+func providerCleanupComplete(record *ent.ProviderResource) bool {
+	return record.State == providerresource.StateDeleted || (record.State == providerresource.StateError && record.ProviderID == nil)
 }
 
 func terminalNodeAssignment(state string) bool {

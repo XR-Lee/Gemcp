@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -71,7 +72,7 @@ type diagnosticFixture struct {
 	actorID     string
 }
 
-func newDiagnosticFixture(t *testing.T) *diagnosticFixture {
+func newDiagnosticFixture(t testing.TB) *diagnosticFixture {
 	t.Helper()
 	client := enttest.Open(t, dialect.SQLite, "file:"+t.Name()+"?mode=memory&cache=shared&_fk=1")
 	t.Cleanup(func() { _ = client.Close() })
@@ -373,7 +374,7 @@ func checkStatus(checks []Check, id string) string {
 	return ""
 }
 
-func makeArchive(t *testing.T, entries map[string]string) []byte {
+func makeArchive(t testing.TB, entries map[string]string) []byte {
 	t.Helper()
 	var buffer bytes.Buffer
 	gzipWriter := gzip.NewWriter(&buffer)
@@ -393,4 +394,86 @@ func makeArchive(t *testing.T, entries map[string]string) []byte {
 		t.Fatal(err)
 	}
 	return buffer.Bytes()
+}
+
+// These are only fixture rows in the in-memory test database. Two attempts
+// with opposite cleanup states make the order of backend records observable.
+func seedListHistory(t testing.TB, n int) *diagnosticFixture {
+	t.Helper()
+	f := newDiagnosticFixture(t)
+	ctx := t.Context()
+	account := f.client.ProviderAccount.Create().SetTenantID(f.tenantID).SetName("fixture").
+		SetBaseURL("https://provider.invalid").SetCredentialCiphertext("unused").SaveX(ctx)
+	study := f.client.Study.Create().SetTenantID(f.tenantID).SetProjectID(f.project.ID).SetName("Diagnostics").SetQuestion("Can the GPU run?").SaveX(ctx)
+	for i := range n {
+		name := fmt.Sprintf("run-%d", i)
+		created := f.now.Add(time.Duration(i) * time.Minute)
+		record := f.client.Experiment.Create().SetCreatedAt(created).SetTenantID(f.tenantID).SetProjectID(f.project.ID).
+			SetRepositoryID(f.repository.ID).SetEnvironmentID(f.environment.ID).SetResourceProfileID(f.profile.ID).
+			SetState("succeeded").SetCommitSha(strings.Repeat("a", 40)).SetCommand("python check.py").
+			SetMaxRuntimeSeconds(60).SetTimeoutExtensionSeconds(0).SetTerminationGraceSeconds(30).
+			SetRepositorySnapshot(map[string]any{"name": "source"}).SetEnvironmentSnapshot(map[string]any{"backend": BackendAutoDL}).
+			SetResourceSnapshot(map[string]any{"gpu_num": 1}).SetOutputPath("/outputs").SetReservedCostMilli(0).
+			SetMetrics(map[string]any{"diagnostic_passed": true}).SaveX(ctx)
+		f.client.DiagnosticRun.Create().SetCreatedAt(created).SetTenantID(f.tenantID).SetProjectID(f.project.ID).SetExperimentID(record.ID).
+			SetBackend(BackendAutoDL).SetSuite(SuiteGPUConnectivity).SetRequestedBy("fixture").
+			SetIdempotencyKeyHash([]byte(name)).SetRequestFingerprint([]byte(name)).SaveX(ctx)
+		if i%2 == 0 {
+			f.client.ResearchNode.Create().SetTenantID(f.tenantID).SetProjectID(f.project.ID).SetExperimentID(record.ID).
+				SetStudyID(study.ID).SetKind("run").SetTitle(name).SaveX(ctx)
+		}
+		for attempt := 1; attempt <= 2; attempt++ {
+			a := f.client.Attempt.Create().SetTenantID(f.tenantID).SetProjectID(f.project.ID).SetExperimentID(record.ID).SetNumber(attempt).SaveX(ctx)
+			resource := f.client.ProviderResource.Create().SetTenantID(f.tenantID).SetProjectID(f.project.ID).
+				SetExperimentID(record.ID).SetAttemptID(a.ID).SetProviderAccountID(account.ID).SetName(name)
+			if attempt%2 == i%2 {
+				resource.SetState("deleted").SetStopReason("owner_stop")
+			} else {
+				resource.SetState("stopping")
+			}
+			resource.SaveX(ctx)
+		}
+	}
+	return f
+}
+
+func TestOwnerListsPreserveCleanupAndAttention(t *testing.T) {
+	f := seedListHistory(t, 2)
+	project := f.project.PublicID.String()
+	runs, err := f.service.List(t.Context(), f.tenantID, project, 2)
+	if err != nil || len(runs.Runs) != 2 || runs.Runs[0].Assessment.Classification != "cleanup_pending" || runs.Runs[1].Assessment.Status != "passed" {
+		t.Fatalf("latest attempt cleanup: %+v, %v", runs, err)
+	}
+	list, err := f.service.experiments.OwnerList(t.Context(), f.tenantID, project, experiment.ListInput{Limit: 2})
+	if err != nil || len(list.Experiments) != 2 || !list.Experiments[0].Orphaned || !list.Experiments[1].GraphLinked || list.Experiments[1].StudyID == "" {
+		t.Fatalf("graph links: %+v, %v", list, err)
+	}
+	for i, row := range list.Experiments {
+		if row.ID != runs.Runs[i].Experiment.ID || row.Attention != "stopped" || !row.NeedsDetail || row.FlexNotice != nil {
+			t.Fatalf("unexpected list row: %+v", row)
+		}
+	}
+}
+
+func BenchmarkOwnerLists(b *testing.B) {
+	f := seedListHistory(b, 100)
+	project := f.project.PublicID.String()
+	for _, n := range []int{25, 100} {
+		b.Run(fmt.Sprintf("Diagnostics/%d", n), func(b *testing.B) {
+			for b.Loop() {
+				got, err := f.service.List(b.Context(), f.tenantID, project, n)
+				if err != nil || len(got.Runs) != n || got.Runs[0].Assessment.Classification != "cleanup_pending" {
+					b.Fatalf("diagnostic summaries: %v", err)
+				}
+			}
+		})
+		b.Run(fmt.Sprintf("Experiments/%d", n), func(b *testing.B) {
+			for b.Loop() {
+				got, err := f.service.experiments.OwnerList(b.Context(), f.tenantID, project, experiment.ListInput{Limit: n})
+				if err != nil || len(got.Experiments) != n || !got.Experiments[0].NeedsDetail || !got.Experiments[1].GraphLinked {
+					b.Fatalf("experiment summaries: %v", err)
+				}
+			}
+		})
+	}
 }

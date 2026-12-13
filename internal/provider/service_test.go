@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -604,5 +605,45 @@ func TestReadPublicElasticStockDoesNotCreateADeployment(t *testing.T) {
 	}
 	if counter.deployCalls != 0 {
 		t.Fatal("quoted stock created a deployment")
+	}
+}
+
+func TestOperationErrorMatchesMessageLimit(t *testing.T) {
+	for _, field := range []string{"x", "测", "🙂", "\xff\xfe"} {
+		for _, count := range []int{1, 239, 240, 241} {
+			for _, suffix := range []string{"", "　\t\n", "　 next", strings.Repeat(" ", 300)} {
+				message := "  " + strings.Repeat(field, count) + suffix
+				want := strings.Join(strings.Fields(message), " ")
+				if runes := []rune(want); len(runes) > 240 {
+					want = string(runes[:240]) + "..."
+				}
+				failure := &OperationError{Operation: "query", Cause: &autodl.ProviderError{Code: "Error", Message: message}}
+				if got := failure.Error(); got != "AutoDL query failed: Error: "+want {
+					t.Fatalf("field %q, count %d, suffix %q: got %q", field, count, suffix, got)
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkOperationError(b *testing.B) {
+	const line = "retry after upstream timeout on resource query\n"
+	for _, repeats := range []int{1, 100, 2048} {
+		message := strings.Repeat(line, repeats)
+		b.Run(fmt.Sprintf("%dB", len(message)), func(b *testing.B) {
+			failure := &OperationError{Operation: "query", Cause: &autodl.ProviderError{
+				Code: "Unavailable", RequestID: "req-test", Message: message,
+			}}
+			normalized := strings.Join(strings.Fields(message), " ")
+			if len(normalized) > 240 {
+				normalized = normalized[:240] + "..."
+			}
+			want := "AutoDL query failed: Unavailable: " + normalized + " (req-test)"
+			for b.Loop() {
+				if failure.Error() != want {
+					b.Fatal("formatted error changed")
+				}
+			}
+		})
 	}
 }

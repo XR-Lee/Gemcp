@@ -781,15 +781,22 @@ func recordEdge(ctx context.Context, tx *ent.Tx, current actor, selected *ent.St
 }
 
 func (s *Service) studyView(ctx context.Context, selected *ent.Study) (StudyView, error) {
-	plans, err := s.client.IterationPlan.Query().Where(iterationplan.StudyIDEQ(selected.ID)).Order(ent.Desc(iterationplan.FieldCreatedAt)).All(ctx)
+	plan, err := s.client.IterationPlan.Query().Where(
+		iterationplan.StudyIDEQ(selected.ID), iterationplan.StatusEQ(iterationplan.StatusActive),
+	).Order(ent.Desc(iterationplan.FieldCreatedAt)).First(ctx)
+	if err != nil && !ent.IsNotFound(err) {
+		return StudyView{}, err
+	}
+	nodes, err := s.client.ResearchNode.Query().Where(researchnode.StudyIDEQ(selected.ID)).
+		WithExperiment(func(q *ent.ExperimentQuery) {
+			q.Select(experiment.FieldPublicID, experiment.FieldState, experiment.FieldMetrics, experiment.FieldCommitSha,
+				experiment.FieldRepositoryID, experiment.FieldRepositorySnapshot, experiment.FieldStartedAt, experiment.FieldCreatedAt)
+		}).Order(ent.Asc(researchnode.FieldCreatedAt)).All(ctx)
 	if err != nil {
 		return StudyView{}, err
 	}
-	nodes, err := s.client.ResearchNode.Query().Where(researchnode.StudyIDEQ(selected.ID)).WithExperiment().Order(ent.Asc(researchnode.FieldCreatedAt)).All(ctx)
-	if err != nil {
-		return StudyView{}, err
-	}
-	edges, err := s.client.ResearchEdge.Query().Where(researchedge.StudyIDEQ(selected.ID)).WithFromNode().WithToNode().Order(ent.Asc(researchedge.FieldCreatedAt)).All(ctx)
+	edges, err := s.client.ResearchEdge.Query().Where(researchedge.StudyIDEQ(selected.ID)).
+		Order(ent.Asc(researchedge.FieldCreatedAt)).All(ctx)
 	if err != nil {
 		return StudyView{}, err
 	}
@@ -809,25 +816,24 @@ func (s *Service) studyView(ctx context.Context, selected *ent.Study) (StudyView
 		}
 	}
 	view.Route = routeFromStudy(selected.ProtocolBranch, selected.ProtocolDocPath, selected.CodeRefPattern)
-	for _, plan := range plans {
-		if plan.Status == iterationplan.StatusActive {
-			copied := makePlanView(plan)
-			view.Plan = &copied
-			break
-		}
+	if plan != nil {
+		copied := makePlanView(plan)
+		view.Plan = &copied
 	}
+	// The ordered nodes already contain both endpoints of each Study edge.
+	publicIDs := make(map[int]string, len(nodes))
 	for _, node := range nodes {
-		view.Nodes = append(view.Nodes, makeNodeView(node))
+		item := makeNodeView(node)
+		publicIDs[node.ID] = item.ID
+		view.Nodes = append(view.Nodes, item)
 	}
 	for _, edge := range edges {
-		from, _ := edge.Edges.FromNodeOrErr()
-		to, _ := edge.Edges.ToNodeOrErr()
-		if from == nil || to == nil {
-			continue
+		from, to := publicIDs[edge.FromNodeID], publicIDs[edge.ToNodeID]
+		if from != "" && to != "" {
+			view.Edges = append(view.Edges, EdgeView{
+				ID: edge.PublicID.String(), FromID: from, ToID: to, Relation: string(edge.Relation),
+			})
 		}
-		view.Edges = append(view.Edges, EdgeView{
-			ID: edge.PublicID.String(), FromID: from.PublicID.String(), ToID: to.PublicID.String(), Relation: string(edge.Relation),
-		})
 	}
 	applyMetricSources(&view, nodes)
 	identities, err := experimentIdentities(ctx, s.client, nodes)
@@ -934,7 +940,8 @@ func experimentIdentities(ctx context.Context, client *ent.Client, nodes []*ent.
 		for _, id := range repositoryIDs {
 			repoIDs = append(repoIDs, id)
 		}
-		repos, err := client.Repository.Query().Where(repository.IDIn(repoIDs...)).All(ctx)
+		repos, err := client.Repository.Query().Where(repository.IDIn(repoIDs...)).
+			Select(repository.FieldPublicID, repository.FieldName, repository.FieldSSHURL, repository.FieldDefaultBranch).All(ctx)
 		if err != nil {
 			return nil, err
 		}
@@ -962,7 +969,8 @@ func experimentIdentities(ctx context.Context, client *ent.Client, nodes []*ent.
 			identities[publicID] = identity
 		}
 	}
-	proposals, err := client.ExperimentProposal.Query().Where(experimentproposal.ExperimentIDIn(ids...)).All(ctx)
+	proposals, err := client.ExperimentProposal.Query().Where(experimentproposal.ExperimentIDIn(ids...)).
+		Select(experimentproposal.FieldExperimentID, experimentproposal.FieldRequestedRef, experimentproposal.FieldCommitSha).All(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -1000,33 +1008,37 @@ func snapshotString(snapshot map[string]any, key string) string {
 }
 
 func makeHypothesisRecords(view StudyView, identities map[string]GitIdentity) []HypothesisView {
-	outgoing := map[string][]EdgeView{}
-	for _, edge := range view.Edges {
-		outgoing[edge.FromID] = append(outgoing[edge.FromID], edge)
-	}
-	nodesByID := map[string]NodeView{}
-	var hypotheses []NodeView
-	for _, node := range view.Nodes {
-		nodesByID[node.ID] = node
-		if node.Kind == "hypothesis" {
-			hypotheses = append(hypotheses, node)
-		}
-	}
+	g := indexStudy(&view)
+	hypotheses := nodesByKind(view.Nodes, "hypothesis")
 	records := make([]HypothesisView, 0, len(hypotheses))
-	for _, hypothesis := range hypotheses {
-		kids := descendantsOf(outgoing, nodesByID, hypothesis.ID)
-		var runs, results, observations []NodeView
-		for _, node := range kids {
+	for _, h := range hypotheses {
+		root := g[h.ID]
+		var runs, observations []*studyNode
+		results := map[*studyNode]*studyNode{}
+		readings := map[*studyNode][]*studyNode{}
+		// Traverse once so shared results and evidence retain breadth-first
+		// order even if the edges were written in a different order.
+		for _, node := range root.descendants(false) {
 			switch node.Kind {
 			case "run":
 				runs = append(runs, node)
 			case "result":
-				results = append(results, node)
+				for parent := node.in; parent != nil; parent = parent.next {
+					if parent.relation == "produced" && results[parent.node] == nil {
+						results[parent.node] = node
+					}
+				}
 			case "observation":
 				observations = append(observations, node)
+				for parent := node.in; parent != nil; parent = parent.next {
+					if parent.node.Kind == "result" && parent.relation == "leads_to" {
+						readings[parent.node] = append(readings[parent.node], node)
+					}
+				}
 			}
 		}
-		experiments := make([]HypothesisRunRecord, 0, len(runs))
+		hypothesis := HypothesisView{ID: h.ID, Title: h.Title, Summary: h.Summary, Status: h.Status,
+			Experiments: make([]HypothesisRunRecord, 0, len(runs))}
 		for _, run := range runs {
 			record := HypothesisRunRecord{
 				RunNodeID: run.ID, ExperimentID: run.ExperimentID, Title: run.Title,
@@ -1036,190 +1048,108 @@ func makeHypothesisRecords(view StudyView, identities map[string]GitIdentity) []
 				record.State = run.Status
 			}
 			if identity, ok := identities[run.ExperimentID]; ok {
-				copied := identity
-				record.GitIdentity = &copied
+				record.GitIdentity = &identity
 				record.Branch = identity.RequestedRef
 				if record.CommitSHA == "" {
 					record.CommitSHA = identity.CommitSHA
 				}
-			}
-			producedResultID := ""
-			for _, result := range results {
-				if hasEdge(view.Edges, run.ID, result.ID, "produced") {
-					producedResultID = result.ID
-					record.ResultTitle = result.Title
-					record.MetricName = result.MetricName
-					record.MetricValue = result.MetricValue
-					record.MetricSource = result.MetricSource
-					if record.CommitSHA == "" {
-						record.CommitSHA = result.CommitSHA
-					}
-					break
+				if ref := strings.TrimSpace(record.Branch); ref != "" {
+					hypothesis.Branch, hypothesis.GitIdentity = ref, &identity
 				}
 			}
-			// close_run links the highlight observation to its result, which
-			// stays unambiguous when one hypothesis accumulates several runs.
-			// Prefer that system-written highlight over an Agent observation
-			// the result also leads to.
-			highlightID := ""
-			if producedResultID != "" {
-				for _, observation := range observations {
-					if !observation.SystemWritten {
-						continue
-					}
-					if hasEdge(view.Edges, producedResultID, observation.ID, "leads_to") {
-						record.HighlightTitle = observation.Title
-						highlightID = observation.ID
-						break
-					}
+			if result := results[run]; result != nil {
+				record.ResultTitle = result.Title
+				record.MetricName, record.MetricValue, record.MetricSource = result.MetricName, result.MetricValue, result.MetricSource
+				if record.CommitSHA == "" {
+					record.CommitSHA = result.CommitSHA
 				}
-				record.AgentReading, record.AgentReadingTitle = agentReadingOnResult(observations, view.Edges, outgoing, producedResultID, hypothesis.ID)
-			}
-			// Legacy fallbacks for graphs written before that edge existed.
-			if record.HighlightTitle == "" {
-				for _, observation := range observations {
-					if observation.CommitSHA != "" && observation.CommitSHA == record.CommitSHA {
-						record.HighlightTitle = observation.Title
-						highlightID = observation.ID
-						break
-					}
-				}
+				root.readResult(&record, readings[result])
 			}
 			if record.HighlightTitle == "" {
-				for _, observation := range observations {
-					if hasEdge(view.Edges, hypothesis.ID, observation.ID, "leads_to") &&
-						(hasEdge(view.Edges, observation.ID, hypothesis.ID, "supports") || hasEdge(view.Edges, observation.ID, hypothesis.ID, "contradicts")) {
-						record.HighlightTitle = observation.Title
-						highlightID = observation.ID
-						break
-					}
-				}
+				root.legacyHighlight(&record, observations)
 			}
-			if highlightID != "" {
-				record.Verdict = observationVerdict(outgoing, highlightID, hypothesis.ID)
-			}
-			experiments = append(experiments, record)
+			hypothesis.Experiments = append(hypothesis.Experiments, record)
 		}
-		branch, identity := hypothesisGit(experiments)
-		records = append(records, HypothesisView{
-			ID: hypothesis.ID, Title: hypothesis.Title, Summary: hypothesis.Summary,
-			Status: hypothesis.Status, Branch: branch, GitIdentity: identity, Experiments: experiments,
-		})
+		records = append(records, hypothesis)
 	}
 	return records
 }
 
-// agentReadingOnResult is the Agent's own supports or contradicts claim
-// hung off this result. It is not the close_run highlight.
-func agentReadingOnResult(observations []NodeView, edges []EdgeView, outgoing map[string][]EdgeView, resultID, hypothesisID string) (string, string) {
-	if resultID == "" {
-		return "", ""
-	}
-	found := map[string]string{}
-	var order []string
-	for _, observation := range observations {
-		if observation.SystemWritten || !hasEdge(edges, resultID, observation.ID, "leads_to") {
-			continue
+// Use traversal order even when a result has several Agent readings.
+// Only the system highlight carries the close_run verdict.
+func (h *studyNode) readResult(record *HypothesisRunRecord, observations []*studyNode) {
+	for _, node := range observations {
+		verdict := node.observationVerdict(h)
+		if node.SystemWritten {
+			if record.HighlightTitle == "" {
+				record.HighlightTitle, record.Verdict = node.Title, verdict
+			}
+		} else if verdict != verdictInconclusive && record.AgentReading != "conflict" {
+			if record.AgentReading == "" {
+				record.AgentReading, record.AgentReadingTitle = verdict, node.Title
+			} else if record.AgentReading != verdict {
+				record.AgentReading = "conflict"
+				if verdict == verdictContradicts {
+					record.AgentReadingTitle = node.Title
+				}
+			}
 		}
-		relation := observationVerdict(outgoing, observation.ID, hypothesisID)
-		if relation != verdictSupports && relation != verdictContradicts {
-			continue
-		}
-		if _, ok := found[relation]; ok {
-			continue
-		}
-		order = append(order, relation)
-		found[relation] = observation.Title
-	}
-	switch len(order) {
-	case 0:
-		return "", ""
-	case 1:
-		return order[0], found[order[0]]
-	default:
-		return "conflict", found[verdictContradicts]
 	}
 }
 
-func hypothesisGit(experiments []HypothesisRunRecord) (string, *GitIdentity) {
-	for i := len(experiments) - 1; i >= 0; i-- {
-		if ref := strings.TrimSpace(experiments[i].Branch); ref != "" {
-			return ref, experiments[i].GitIdentity
+// Older records lack the result-to-highlight edge. Prefer a matching
+// commit, then the first observation linked both ways to the hypothesis.
+func (h *studyNode) legacyHighlight(record *HypothesisRunRecord, observations []*studyNode) {
+	for _, node := range observations {
+		if node.CommitSHA != "" && node.CommitSHA == record.CommitSHA {
+			record.HighlightTitle, record.Verdict = node.Title, node.observationVerdict(h)
+			return
+		}
+		if record.HighlightTitle == "" {
+			for edge := node.in; edge != nil; edge = edge.next {
+				if edge.node == h && edge.relation == "leads_to" && node.observationVerdict(h) != verdictInconclusive {
+					record.HighlightTitle, record.Verdict = node.Title, node.observationVerdict(h)
+					break
+				}
+			}
 		}
 	}
-	return "", nil
 }
 
 func applyNodeBranches(view *StudyView, identities map[string]GitIdentity) {
-	if view == nil {
-		return
-	}
-	hypothesisBranchByID := map[string]string{}
-	hypothesisIdentityByID := map[string]GitIdentity{}
-	for _, record := range view.Hypotheses {
-		if ref := strings.TrimSpace(record.Branch); ref != "" {
-			hypothesisBranchByID[record.ID] = ref
-		}
-		if record.GitIdentity != nil {
-			hypothesisIdentityByID[record.ID] = *record.GitIdentity
-		}
-	}
-	runByID := map[string]int{}
+	nodes := make(map[string]*NodeView, len(view.Nodes))
 	for i := range view.Nodes {
 		node := &view.Nodes[i]
-		if ref := hypothesisBranchByID[node.ID]; ref != "" {
-			node.Branch = ref
-		} else if node.ExperimentID != "" {
-			if identity, ok := identities[node.ExperimentID]; ok {
-				copied := identity
-				node.GitIdentity = &copied
-				node.Branch = identity.RequestedRef
-			}
-		}
-		if identity, ok := hypothesisIdentityByID[node.ID]; ok && node.GitIdentity == nil {
-			copied := identity
-			node.GitIdentity = &copied
-		}
-		if node.Kind == "run" {
-			runByID[node.ID] = i
+		nodes[node.ID] = node
+		if identity, ok := identities[node.ExperimentID]; ok && node.ExperimentID != "" {
+			node.GitIdentity, node.Branch = &identity, identity.RequestedRef
 		}
 	}
-	for i := range view.Nodes {
-		node := &view.Nodes[i]
-		if node.Kind != "result" {
+	for _, h := range view.Hypotheses {
+		if node := nodes[h.ID]; node != nil && h.GitIdentity != nil {
+			identity := *h.GitIdentity
+			node.GitIdentity, node.Branch = &identity, h.Branch
+		}
+	}
+	for _, edge := range view.Edges {
+		if edge.Relation != "produced" {
 			continue
 		}
-		for _, edge := range view.Edges {
-			if edge.ToID != node.ID || edge.Relation != "produced" {
-				continue
-			}
-			runIndex, ok := runByID[edge.FromID]
-			if !ok {
-				continue
-			}
-			run := view.Nodes[runIndex]
-			if node.Branch == "" {
-				node.Branch = run.Branch
-			}
-			if node.GitIdentity == nil && run.GitIdentity != nil {
-				copied := *run.GitIdentity
-				node.GitIdentity = &copied
-			}
-			if node.ExperimentID == "" {
-				node.ExperimentID = run.ExperimentID
-				node.ExperimentState = run.ExperimentState
-			}
+		run, result := nodes[edge.FromID], nodes[edge.ToID]
+		if run == nil || result == nil || run.Kind != "run" || result.Kind != "result" {
+			continue
+		}
+		if result.Branch == "" {
+			result.Branch = run.Branch
+		}
+		if result.GitIdentity == nil && run.GitIdentity != nil {
+			identity := *run.GitIdentity
+			result.GitIdentity = &identity
+		}
+		if result.ExperimentID == "" {
+			result.ExperimentID, result.ExperimentState = run.ExperimentID, run.ExperimentState
 		}
 	}
-}
-
-func hasEdge(edges []EdgeView, fromID, toID, relation string) bool {
-	for _, edge := range edges {
-		if edge.FromID == fromID && edge.ToID == toID && edge.Relation == relation {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *Service) project(ctx context.Context, tenantID int, projectPublicID string) (*ent.Project, error) {

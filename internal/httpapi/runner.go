@@ -42,11 +42,7 @@ func (h *RunnerHandlers) Spec(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Spec(c.Request.Context(), token)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *RunnerHandlers) Source(c *gin.Context) {
@@ -88,11 +84,7 @@ func (h *RunnerHandlers) Event(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Event(c.Request.Context(), token, input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *RunnerHandlers) token(c *gin.Context) (string, bool) {

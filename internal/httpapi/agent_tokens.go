@@ -25,11 +25,7 @@ func (h *AgentTokenHandlers) List(c *gin.Context) {
 		return
 	}
 	result, err := h.service.List(c.Request.Context(), principal.TenantID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *AgentTokenHandlers) Issue(c *gin.Context) {
@@ -43,11 +39,7 @@ func (h *AgentTokenHandlers) Issue(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Issue(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"data": result})
+	writeData(c, http.StatusCreated, result, err, h.writeError)
 }
 
 func (h *AgentTokenHandlers) IssueEnrollment(c *gin.Context) {
@@ -61,11 +53,7 @@ func (h *AgentTokenHandlers) IssueEnrollment(c *gin.Context) {
 		return
 	}
 	result, err := h.service.IssueEnrollment(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"data": result})
+	writeData(c, http.StatusCreated, result, err, h.writeError)
 }
 
 func (h *AgentTokenHandlers) ClaimEnrollment(c *gin.Context) {
@@ -77,11 +65,7 @@ func (h *AgentTokenHandlers) ClaimEnrollment(c *gin.Context) {
 		return
 	}
 	result, err := h.service.ClaimEnrollment(c.Request.Context(), input.Code)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *AgentTokenHandlers) CompleteEnrollment(c *gin.Context) {
@@ -98,11 +82,7 @@ func (h *AgentTokenHandlers) CompleteEnrollment(c *gin.Context) {
 	result, err := h.service.CompleteEnrollment(c.Request.Context(), input.Code, agentaccess.EnrollmentCompleteInput{
 		Client: input.Client, ToolCount: input.ToolCount, Checks: input.Checks,
 	})
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *AgentTokenHandlers) RevokeEnrollment(c *gin.Context) {
@@ -111,11 +91,7 @@ func (h *AgentTokenHandlers) RevokeEnrollment(c *gin.Context) {
 		return
 	}
 	result, err := h.service.RevokeEnrollment(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("enrollmentID"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *AgentTokenHandlers) Revoke(c *gin.Context) {
@@ -124,11 +100,7 @@ func (h *AgentTokenHandlers) Revoke(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Revoke(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("tokenID"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *AgentTokenHandlers) SetFlexLease(c *gin.Context) {
@@ -142,11 +114,7 @@ func (h *AgentTokenHandlers) SetFlexLease(c *gin.Context) {
 		return
 	}
 	result, err := h.service.SetFlexLease(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("tokenID"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *AgentTokenHandlers) ClearFlexLease(c *gin.Context) {
@@ -155,11 +123,7 @@ func (h *AgentTokenHandlers) ClearFlexLease(c *gin.Context) {
 		return
 	}
 	result, err := h.service.ClearFlexLease(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("tokenID"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *AgentTokenHandlers) UpdateScopes(c *gin.Context) {
@@ -173,11 +137,7 @@ func (h *AgentTokenHandlers) UpdateScopes(c *gin.Context) {
 		return
 	}
 	result, err := h.service.UpdateScopes(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("tokenID"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *AgentTokenHandlers) writeError(c *gin.Context, err error) {
