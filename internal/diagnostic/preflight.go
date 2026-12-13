@@ -15,6 +15,7 @@ import (
 	"github.com/XR-Lee/Gemcp/ent/resourceprofile"
 	"github.com/XR-Lee/Gemcp/ent/selfhostednode"
 	"github.com/XR-Lee/Gemcp/internal/provider"
+	"github.com/XR-Lee/Gemcp/internal/validation"
 )
 
 var activeExperimentStates = []string{"provisioning", "running", "cancelling", "collecting"}
@@ -71,7 +72,7 @@ func (s *Service) runtimeChecks(ctx context.Context, resolved resolvedInput, res
 	}
 	status, err := s.runtime.Status(ctx)
 	if err != nil {
-		addCheck(result, "runtime", CheckFail, "Runtime status query failed", bounded(err.Error(), 240))
+		addCheck(result, "runtime", CheckFail, "Runtime status query failed", validation.BoundedMessage(err.Error(), 240))
 		return
 	}
 	if !status.SchedulerEnabled {
@@ -83,7 +84,7 @@ func (s *Service) runtimeChecks(ctx context.Context, resolved resolvedInput, res
 	}
 	globalActive, countErr := s.client.Experiment.Query().Where(entexperiment.StateIn(activeExperimentStates...)).Count(ctx)
 	if countErr != nil {
-		addCheck(result, "global_concurrency", CheckFail, "Global concurrency could not be checked", bounded(countErr.Error(), 240))
+		addCheck(result, "global_concurrency", CheckFail, "Global concurrency could not be checked", validation.BoundedMessage(countErr.Error(), 240))
 	} else if globalActive >= status.GlobalConcurrency {
 		addCheck(result, "global_concurrency", CheckWarn, "Global concurrency is currently full", "The diagnostic can remain queued until a global execution slot is available.")
 	} else {
@@ -112,14 +113,14 @@ func (s *Service) concurrencyChecks(ctx context.Context, resolved resolvedInput,
 		entexperiment.ProjectIDEQ(resolved.project.ID), entexperiment.StateIn(activeExperimentStates...),
 	).Count(ctx)
 	if err != nil {
-		addCheck(result, "project_concurrency", CheckFail, "Project concurrency could not be checked", bounded(err.Error(), 240))
+		addCheck(result, "project_concurrency", CheckFail, "Project concurrency could not be checked", validation.BoundedMessage(err.Error(), 240))
 		return
 	}
 	queued, err := s.client.Experiment.Query().Where(
 		entexperiment.ProjectIDEQ(resolved.project.ID), entexperiment.StateEQ("queued"), entexperiment.DesiredStateEQ("running"),
 	).Count(ctx)
 	if err != nil {
-		addCheck(result, "project_concurrency", CheckFail, "Project queue could not be checked", bounded(err.Error(), 240))
+		addCheck(result, "project_concurrency", CheckFail, "Project queue could not be checked", validation.BoundedMessage(err.Error(), 240))
 		return
 	}
 	if projectActive >= resolved.project.MaxConcurrency {
@@ -138,17 +139,17 @@ func (s *Service) sourceCheck(ctx context.Context, resolved resolvedInput, resul
 	archive, err := s.archiver.ArchiveCommit(archiveCtx, resolved.repository.ID, resolved.normalized.CommitSHA, s.config.SourceMaxBytes)
 	cancel()
 	if err != nil {
-		addCheck(result, "source_archive", CheckFail, "Commit archive could not be generated", bounded(err.Error(), 320))
+		addCheck(result, "source_archive", CheckFail, "Commit archive could not be generated", validation.BoundedMessage(err.Error(), 320))
 		return
 	}
 	inspection, inspectErr := inspectArchive(archive, s.config.SourceMaxBytes)
 	closeErr := archive.Close()
 	if inspectErr != nil {
-		addCheck(result, "source_archive", CheckFail, "Commit archive failed safety validation", bounded(inspectErr.Error(), 320))
+		addCheck(result, "source_archive", CheckFail, "Commit archive failed safety validation", validation.BoundedMessage(inspectErr.Error(), 320))
 		return
 	}
 	if closeErr != nil {
-		addCheck(result, "source_archive", CheckWarn, "Temporary archive cleanup reported an error", bounded(closeErr.Error(), 240))
+		addCheck(result, "source_archive", CheckWarn, "Temporary archive cleanup reported an error", validation.BoundedMessage(closeErr.Error(), 240))
 	}
 	addCheck(result, "source_archive", CheckPass, "Commit archive is readable and safe", fmt.Sprintf("%d entries, %d compressed bytes, %d payload bytes.", inspection.Entries, inspection.CompressedBytes, inspection.PayloadBytes))
 }
@@ -164,14 +165,14 @@ func (s *Service) budgetCheck(ctx context.Context, resolved resolvedInput, resul
 	}
 	period, err := currentPeriod(s.now().UTC(), resolved.project.Timezone)
 	if err != nil {
-		addCheck(result, "budget", CheckFail, "Project billing timezone is invalid", bounded(err.Error(), 240))
+		addCheck(result, "budget", CheckFail, "Project billing timezone is invalid", validation.BoundedMessage(err.Error(), 240))
 		return
 	}
 	entries, err := s.client.BudgetEntry.Query().Where(
 		budgetentry.ProjectIDEQ(resolved.project.ID), budgetentry.PeriodEQ(period),
 	).All(ctx)
 	if err != nil {
-		addCheck(result, "budget", CheckFail, "Budget ledger could not be read", bounded(err.Error(), 240))
+		addCheck(result, "budget", CheckFail, "Budget ledger could not be read", validation.BoundedMessage(err.Error(), 240))
 		return
 	}
 	committed := int64(0)
@@ -184,7 +185,7 @@ func (s *Service) budgetCheck(ctx context.Context, resolved resolvedInput, resul
 	}
 	available := resolved.project.MonthlyBudgetMilli - committed
 	if available < resolved.reservation {
-		addCheck(result, "budget", CheckFail, "Project budget cannot reserve this diagnostic", fmt.Sprintf("Available is %d milli-CNY; reservation requires %d.", maxInt64(available, 0), resolved.reservation))
+		addCheck(result, "budget", CheckFail, "Project budget cannot reserve this diagnostic", fmt.Sprintf("Available is %d milli-CNY; reservation requires %d.", max(available, 0), resolved.reservation))
 		return
 	}
 	addCheck(result, "budget", CheckPass, "Project budget can reserve the diagnostic", fmt.Sprintf("Worst-case reservation is %d milli-CNY; %d remains available before reservation.", resolved.reservation, available))
@@ -203,7 +204,7 @@ func (s *Service) autoDLChecks(ctx context.Context, resolved resolvedInput, resu
 	snapshot, err := s.provider.QueryResources(queryCtx, resolved.project.TenantID, expectedBackend)
 	cancel()
 	if err != nil {
-		addCheck(result, "provider", CheckFail, "AutoDL Provider query failed", bounded(err.Error(), 320))
+		addCheck(result, "provider", CheckFail, "AutoDL Provider query failed", validation.BoundedMessage(err.Error(), 320))
 		return
 	}
 	if snapshot.Provider.Backend != expectedBackend {
@@ -272,7 +273,7 @@ func (s *Service) selfHostedChecks(ctx context.Context, resolved resolvedInput, 
 		),
 	).Order(ent.Asc(selfhostednode.FieldID)).All(ctx)
 	if err != nil {
-		addCheck(result, "node", CheckFail, "Eligible Nodes could not be queried", bounded(err.Error(), 240))
+		addCheck(result, "node", CheckFail, "Eligible Nodes could not be queried", validation.BoundedMessage(err.Error(), 240))
 		return
 	}
 	for _, node := range nodes {
@@ -281,7 +282,7 @@ func (s *Service) selfHostedChecks(ctx context.Context, resolved resolvedInput, 
 			nodeassignment.StateIn(nodeassignment.StateStarting, nodeassignment.StateRunning, nodeassignment.StateStopping, nodeassignment.StateCollecting),
 		).Exist(ctx)
 		if err != nil {
-			addCheck(result, "node", CheckFail, "Node Assignment state could not be queried", bounded(err.Error(), 240))
+			addCheck(result, "node", CheckFail, "Node Assignment state could not be queried", validation.BoundedMessage(err.Error(), 240))
 			return
 		}
 		if busy {
@@ -347,20 +348,4 @@ func currentPeriod(now time.Time, timezone string) (string, error) {
 
 func addCheck(result *Preflight, id, status, summary, detail string) {
 	result.Checks = append(result.Checks, Check{ID: id, Status: status, Summary: summary, Detail: detail})
-}
-
-func bounded(value string, maximum int) string {
-	value = strings.Join(strings.Fields(value), " ")
-	runes := []rune(value)
-	if len(runes) <= maximum {
-		return value
-	}
-	return string(runes[:maximum]) + "..."
-}
-
-func maxInt64(left, right int64) int64 {
-	if left > right {
-		return left
-	}
-	return right
 }

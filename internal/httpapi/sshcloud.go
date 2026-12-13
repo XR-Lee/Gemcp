@@ -27,11 +27,7 @@ func (h *SSHCloudHandlers) List(c *gin.Context) {
 		return
 	}
 	result, err := h.service.List(c.Request.Context(), principal.TenantID)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *SSHCloudHandlers) Create(c *gin.Context) {
@@ -45,11 +41,7 @@ func (h *SSHCloudHandlers) Create(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Create(c.Request.Context(), principal.TenantID, principal.UserPublicID, input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"data": result})
+	writeData(c, http.StatusCreated, result, err, h.writeError)
 }
 
 func (h *SSHCloudHandlers) Probe(c *gin.Context) {
@@ -58,11 +50,7 @@ func (h *SSHCloudHandlers) Probe(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Probe(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *SSHCloudHandlers) Rotate(c *gin.Context) {
@@ -76,11 +64,7 @@ func (h *SSHCloudHandlers) Rotate(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Rotate(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *SSHCloudHandlers) Revoke(c *gin.Context) {
@@ -89,11 +73,7 @@ func (h *SSHCloudHandlers) Revoke(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Revoke(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *SSHCloudHandlers) writeError(c *gin.Context, err error) {

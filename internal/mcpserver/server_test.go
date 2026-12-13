@@ -21,6 +21,7 @@ import (
 	"github.com/XR-Lee/Gemcp/internal/agentaccess"
 	"github.com/XR-Lee/Gemcp/internal/agentauth"
 	"github.com/XR-Lee/Gemcp/internal/datasetcatalog"
+	"github.com/XR-Lee/Gemcp/internal/edition"
 	"github.com/XR-Lee/Gemcp/internal/environmentcatalog"
 	"github.com/XR-Lee/Gemcp/internal/experiment"
 	"github.com/XR-Lee/Gemcp/internal/imagebake"
@@ -31,6 +32,7 @@ import (
 	"github.com/XR-Lee/Gemcp/internal/workspacecatalog"
 	"github.com/google/uuid"
 	_ "github.com/mattn/go-sqlite3"
+	mcpauth "github.com/modelcontextprotocol/go-sdk/auth"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -967,5 +969,58 @@ func TestToolErrorKeepsGraphRefusalsReadable(t *testing.T) {
 	}
 	if drift := server.toolError("submit_prepared_experiment", experiment.ErrProposalChanged); !errors.Is(drift, experiment.ErrProposalChanged) {
 		t.Fatalf("drift tool error = %v", drift)
+	}
+}
+
+// Separate embedded text lookup from the tool handler and its JSON payload.
+func BenchmarkUsageGuide(b *testing.B) {
+	server := &Server{}
+	principal := agentauth.Principal{ProjectPublicID: "project", Scopes: []string{"read", "submit"}}
+	request := &mcp.CallToolRequest{Extra: &mcp.RequestExtra{TokenInfo: &mcpauth.TokenInfo{
+		Extra: map[string]any{"gemcp_principal": principal},
+	}}}
+	want := len(guides.AgentMCP())
+	b.Run("Markdown", func(b *testing.B) {
+		for b.Loop() {
+			if len(server.agentGuide()) != want {
+				b.Fatal("truncated guide")
+			}
+		}
+	})
+	for _, encode := range []bool{false, true} {
+		b.Run(fmt.Sprintf("Handler/JSON=%t", encode), func(b *testing.B) {
+			for b.Loop() {
+				_, guide, err := server.getUsageGuide(b.Context(), request, emptyInput{})
+				if err != nil || len(guide.Markdown) != want || len(guide.TokenScopes) != 2 {
+					b.Fatalf("incomplete guide: %v", err)
+				}
+				if encode {
+					if data, err := json.Marshal(guide); err != nil || len(data) < want {
+						b.Fatalf("encoding guide: %v", err)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestUsageGuideSharesOnlyEmbeddedText(t *testing.T) {
+	for selected, want := range map[edition.Edition]string{edition.Full: guides.AgentMCP(), edition.AutoDLTrain: guides.AutoDLTrainAgent()} {
+		s := &Server{edition: selected}
+		p := agentauth.Principal{ProjectPublicID: "first", Scopes: []string{"read"}}
+		info := &mcpauth.TokenInfo{Extra: map[string]any{"gemcp_principal": p}}
+		req := &mcp.CallToolRequest{Extra: &mcp.RequestExtra{TokenInfo: info}}
+		_, got, err := s.getUsageGuide(t.Context(), req, emptyInput{})
+		if err != nil || got.Markdown != want || got.ProjectID != "first" || len(got.TokenScopes) != 1 {
+			t.Fatalf("%s guide or scope mismatch: %v", selected, err)
+		}
+		got.TokenScopes[0] = "cancel"
+		if !p.HasScope("read") {
+			t.Fatal("request scopes were aliased")
+		}
+		info.Extra["gemcp_principal"] = agentauth.Principal{ProjectPublicID: "second", Scopes: []string{"submit"}}
+		if _, denied, err := s.getUsageGuide(t.Context(), req, emptyInput{}); !errors.Is(err, experiment.ErrForbidden) || denied.Markdown != "" {
+			t.Fatalf("read scope missing: %v", err)
+		}
 	}
 }

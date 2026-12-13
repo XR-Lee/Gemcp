@@ -32,6 +32,17 @@ export type Project = {
 
 export type AgentScope = 'read' | 'submit' | 'cancel' | 'configure' | 'operate_nodes'
 
+export type FlexLease = {
+  per_run_milli: number
+  period_milli: number
+  price_to_milli: number
+  max_gpu_num: number
+  gpu_names: string[]
+  image_uuids: string[]
+  regions?: string[]
+  expires_at: string
+}
+
 export type AgentToken = {
   id: string
   project_id: string
@@ -41,6 +52,7 @@ export type AgentToken = {
   status: 'active' | 'expired' | 'revoked'
   expires_at?: string
   last_used_at?: string
+  flex_lease?: FlexLease
   created_at: string
   updated_at: string
 }
@@ -1515,6 +1527,14 @@ export const api = {
     }),
   revokeAgentToken: (projectID: string, tokenID: string) =>
     request<AgentToken>(`/api/v1/projects/${encodeURIComponent(projectID)}/agent-tokens/${encodeURIComponent(tokenID)}`, {
+      method: 'DELETE',
+    }),
+  setFlexLease: (projectID: string, tokenID: string, lease: FlexLease) =>
+    request<AgentToken>(`/api/v1/projects/${encodeURIComponent(projectID)}/agent-tokens/${encodeURIComponent(tokenID)}/flex-lease`, {
+      method: 'PUT', body: JSON.stringify(lease),
+    }),
+  clearFlexLease: (projectID: string, tokenID: string) =>
+    request<AgentToken>(`/api/v1/projects/${encodeURIComponent(projectID)}/agent-tokens/${encodeURIComponent(tokenID)}/flex-lease`, {
       method: 'DELETE',
     }),
   repositories: (projectID: string) =>

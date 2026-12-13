@@ -58,6 +58,9 @@ type Page[T any] struct {
 type GPUStockEntry struct {
 	Idle  int `json:"idle_gpu_num"`
 	Total int `json:"total_gpu_num"`
+	// Price is optional. The documented region stock object does not quote a
+	// unit price; a non-zero value is used only when a response includes it.
+	Price int64 `json:"price,omitempty"`
 }
 
 type GPUStock map[string]GPUStockEntry

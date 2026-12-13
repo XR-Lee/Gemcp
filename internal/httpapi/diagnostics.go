@@ -25,11 +25,7 @@ func (h *DiagnosticHandlers) Options(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Options(c.Request.Context(), principal.TenantID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *DiagnosticHandlers) Preflight(c *gin.Context) {
@@ -43,11 +39,7 @@ func (h *DiagnosticHandlers) Preflight(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Preflight(c.Request.Context(), principal.TenantID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *DiagnosticHandlers) Submit(c *gin.Context) {
@@ -87,11 +79,7 @@ func (h *DiagnosticHandlers) List(c *gin.Context) {
 		limit = parsed
 	}
 	result, err := h.service.List(c.Request.Context(), principal.TenantID, c.Param("id"), limit)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *DiagnosticHandlers) Get(c *gin.Context) {
@@ -100,11 +88,7 @@ func (h *DiagnosticHandlers) Get(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Get(c.Request.Context(), principal.TenantID, c.Param("id"), c.Param("runID"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *DiagnosticHandlers) Cancel(c *gin.Context) {
@@ -113,11 +97,7 @@ func (h *DiagnosticHandlers) Cancel(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Cancel(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("runID"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *DiagnosticHandlers) owner(c *gin.Context) (diagnosticPrincipal, bool) {

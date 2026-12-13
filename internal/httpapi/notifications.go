@@ -25,11 +25,7 @@ func (h *NotificationHandlers) Setting(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Setting(c.Request.Context(), principal.TenantID)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *NotificationHandlers) Configure(c *gin.Context) {
@@ -43,11 +39,7 @@ func (h *NotificationHandlers) Configure(c *gin.Context) {
 		return
 	}
 	result, err := h.service.Configure(c.Request.Context(), principal.TenantID, principal.UserPublicID, input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *NotificationHandlers) Test(c *gin.Context) {
@@ -56,11 +48,7 @@ func (h *NotificationHandlers) Test(c *gin.Context) {
 		return
 	}
 	result, err := h.service.EnqueueTest(c.Request.Context(), principal.TenantID, principal.UserPublicID)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusAccepted, gin.H{"data": result})
+	writeData(c, http.StatusAccepted, result, err, h.writeError)
 }
 
 func (h *NotificationHandlers) List(c *gin.Context) {
@@ -78,11 +66,7 @@ func (h *NotificationHandlers) List(c *gin.Context) {
 		limit = parsed
 	}
 	result, err := h.service.List(c.Request.Context(), principal.TenantID, limit)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *NotificationHandlers) writeError(c *gin.Context, err error) {

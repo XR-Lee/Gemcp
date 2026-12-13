@@ -97,4 +97,54 @@ describe('AgentView Project registration', () => {
     expect(fetchMock.mock.calls.some(([input]) => String(input) === '/api/v1/ssh-cloud-nodes')).toBe(false)
     wrapper.unmount()
   })
+
+  it('sets and clears a flex lease through the existing token API', async () => {
+    vi.stubGlobal('navigator', { language: 'en-GB', clipboard: { writeText: vi.fn() } })
+    const token = {
+      id: 'token-1', project_id: project.id, label: 'train-agent', prefix: 'gmc_train',
+      scopes: ['read', 'submit'], status: 'active' as const,
+      created_at: '2026-12-12T00:00:00Z', updated_at: '2026-12-12T00:00:00Z',
+    }
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, options?: RequestInit) => {
+      const path = String(input)
+      const method = options?.method ?? 'GET'
+      if (path.endsWith('/agent-readiness')) return response({ project_id: project.id, status: 'waiting_agent', agents: [], compute: {}, heartbeats: {}, next_actions: [], instructions: {} })
+      if (path.endsWith('/agent-tokens') && method === 'GET') {
+        return response({ tokens: [token], enrollments: [], mcp_url: 'http://127.0.0.1:18080/mcp', config_file_name: 'mcp.json' })
+      }
+      if (path.endsWith('/flex-lease') && method === 'PUT') {
+        return response({ ...token, flex_lease: JSON.parse(String(options?.body)) })
+      }
+      if (path.endsWith('/flex-lease') && method === 'DELETE') {
+        return response({ ...token })
+      }
+      throw new Error(`unexpected request ${method} ${path}`)
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const wrapper = mount(AgentView, { props: { active: true, project, edition: 'autodl-train' } })
+    await flushPromises()
+    expect(wrapper.text()).toContain('No lease')
+    await wrapper.findAll('button').find((button) => button.text() === 'Lease')!.trigger('click')
+    expect(wrapper.text()).toContain('cannot set this lease')
+    const inputs = wrapper.findAll('input')
+    await inputs.find((input) => input.attributes('placeholder') === 'RTX 4090')!.setValue('RTX 4090')
+    const image = wrapper.findAll('label').find((label) => label.text().includes('image UUID'))!.get('input')
+    await image.setValue('image-0123abcd')
+    const regions = wrapper.findAll('label').find((label) => label.text().includes('regions'))!.get('input')
+    await regions.setValue('westDC2, westDC3')
+    await wrapper.get('form.agent-token-form').trigger('submit')
+    await flushPromises()
+    const put = fetchMock.mock.calls.find((call) => String(call[0]).endsWith('/flex-lease') && (call[1] as RequestInit).method === 'PUT')
+    expect(put, wrapper.text()).toBeTruthy()
+    expect(JSON.parse(String((put![1] as RequestInit).body))).toMatchObject({
+      per_run_milli: 5000, period_milli: 100000, price_to_milli: 3600, max_gpu_num: 1,
+      gpu_names: ['RTX 4090'], image_uuids: ['image-0123abcd'], regions: ['westDC2', 'westDC3'],
+    })
+    expect(wrapper.text()).toContain('Lease until')
+    await wrapper.findAll('button').find((button) => button.text() === 'Lease')!.trigger('click')
+    await wrapper.findAll('button').find((button) => button.text() === 'Clear lease')!.trigger('click')
+    await flushPromises()
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).endsWith('/flex-lease') && (call[1] as RequestInit).method === 'DELETE')).toBe(true)
+    expect(wrapper.text()).toContain('No lease')
+  })
 })

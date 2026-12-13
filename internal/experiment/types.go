@@ -126,6 +126,9 @@ type View struct {
 	SavableWorkload       bool                     `json:"savable_workload,omitempty"`
 	SavedWorkload         string                   `json:"saved_workload,omitempty"`
 	ClosableRun           bool                     `json:"closable_run,omitempty"`
+	NeedsDetail           bool                     `json:"needs_detail,omitempty"`
+	Attention             string                   `json:"attention,omitempty"`
+	FlexNotice            *FlexNotice              `json:"flex_notice,omitempty"`
 }
 
 type AttemptView struct {
@@ -183,6 +186,49 @@ type ProjectOptions struct {
 	ProviderImages    []ProviderImageOption    `json:"provider_images"`
 	Onboarding        *ExecutionOnboarding     `json:"onboarding,omitempty"`
 	Readiness         *OptionsReadiness        `json:"readiness,omitempty"`
+	FlexLease         *FlexLeaseStatus         `json:"flex_lease,omitempty"`
+	ElasticStock      *ElasticStockStatus      `json:"elastic_stock,omitempty"`
+}
+
+// FlexNotice is the pull-mode detail for a preempted, out-of-stock, or stopped
+// elastic job. list_experiments keeps only needs_detail and attention.
+type FlexNotice struct {
+	Attention   string `json:"attention,omitempty"`
+	StopReason  string `json:"stop_reason,omitempty"`
+	Detail      string `json:"detail,omitempty"`
+	Replaceable bool   `json:"replaceable"`
+	ReplaceTool string `json:"replace_tool,omitempty"`
+}
+
+// FlexLeaseStatus is this Agent Token's standing lease. Present is false when
+// no lease is stored; the field is not omitted in that case.
+type FlexLeaseStatus struct {
+	Present      bool       `json:"present"`
+	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
+	PerRunMilli  int64      `json:"per_run_milli,omitempty"`
+	PeriodMilli  int64      `json:"period_milli,omitempty"`
+	PriceToMilli int64      `json:"price_to_milli,omitempty"`
+	MaxGPUNum    int        `json:"max_gpu_num,omitempty"`
+	GPUNames     []string   `json:"gpu_names,omitempty"`
+	ImageUUIDs   []string   `json:"image_uuids,omitempty"`
+	Regions      []string   `json:"regions,omitempty"`
+}
+
+// ElasticStockStatus is a read-only Public Elastic inventory. It does not spend
+// and does not create a deployment.
+type ElasticStockStatus struct {
+	Source string              `json:"source"`
+	Note   string              `json:"note,omitempty"`
+	Offers []ElasticStockOffer `json:"offers"`
+}
+
+type ElasticStockOffer struct {
+	Region      string `json:"region"`
+	GPUName     string `json:"gpu_name"`
+	Idle        int    `json:"idle"`
+	Total       int    `json:"total,omitempty"`
+	PriceMilli  int64  `json:"price_milli"`
+	PriceQuoted bool   `json:"price_quoted"`
 }
 
 type OptionsReadiness struct {

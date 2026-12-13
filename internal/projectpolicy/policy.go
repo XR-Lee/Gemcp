@@ -1,7 +1,6 @@
 package projectpolicy
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/XR-Lee/Gemcp/internal/validation"
@@ -44,11 +43,4 @@ func ValidateUpdate(current Limits, next Limits) error {
 		return invalid("project policy update must change at least one limit")
 	}
 	return nil
-}
-
-func FormatCNY(milli int64) string {
-	if milli < 0 {
-		return fmt.Sprintf("-%d.%03d", (-milli)/1000, (-milli)%1000)
-	}
-	return fmt.Sprintf("%d.%03d", milli/1000, milli%1000)
 }

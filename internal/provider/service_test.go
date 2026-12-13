@@ -3,6 +3,7 @@ package provider
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -539,5 +540,110 @@ func TestSummaryDoesNotExposeCiphertext(t *testing.T) {
 	}
 	if summary.Status != string(provideraccount.StatusPendingValidation) {
 		t.Fatalf("status = %q", summary.Status)
+	}
+}
+
+type countingStockAPI struct {
+	fakeAPI
+	stockCalls  int
+	deployCalls int
+	lastFilters map[string]any
+}
+
+func (c *countingStockAPI) ElasticGPUStock(_ context.Context, region string, filters map[string]any) (autodl.GPUStock, string, error) {
+	c.stockCalls++
+	c.lastFilters = filters
+	if region == "westDC3" {
+		return autodl.GPUStock{"RTX 4090": {Idle: 2, Total: 4, Price: 2500}}, "req-quoted", nil
+	}
+	return autodl.GPUStock{"RTX 4090": {Idle: 1, Total: 3}}, "req-plain", nil
+}
+
+func (c *countingStockAPI) ElasticDeployments(ctx context.Context, page, size int, id string) (autodl.Page[autodl.Deployment], string, error) {
+	c.deployCalls++
+	return c.fakeAPI.ElasticDeployments(ctx, page, size, id)
+}
+
+func TestReadPublicElasticStockDoesNotCreateADeployment(t *testing.T) {
+	fixture := newProviderFixture(t)
+	ctx := context.Background()
+	ciphertext, err := EncryptCredential(fixture.box, "elastic-provider-token-abcdefghijklmnopqrstuvwxyz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fixture.client.ProviderAccount.Create().
+		SetTenantID(fixture.tenantID).SetName("AutoDL Public Cloud").SetBaseURL(autodl.DefaultBaseURL).
+		SetBackend(provideraccount.BackendElastic).SetCredentialCiphertext(ciphertext).Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	counter := &countingStockAPI{}
+	fixture.service = NewService(fixture.client, fixture.box, "test", WithClientFactory(func(baseURL, token string) (api, error) {
+		if token == "" || strings.Contains(token, "\n") {
+			t.Fatalf("token was logged or empty")
+		}
+		return counter, nil
+	}))
+	quotes, note, err := fixture.service.ReadPublicElasticStock(ctx, fixture.tenantID, []string{"westDC2", "private", "ssh_cloud"}, 3600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counter.deployCalls != 0 {
+		t.Fatalf("deployment calls = %d", counter.deployCalls)
+	}
+	if counter.stockCalls != 1 || counter.lastFilters["price_to"] != int64(3600) {
+		t.Fatalf("stock calls = %d filters = %+v", counter.stockCalls, counter.lastFilters)
+	}
+	if len(quotes) != 1 || quotes[0].Region != "westDC2" || quotes[0].PriceQuoted || quotes[0].PriceMilli != 3600 {
+		t.Fatalf("unquoted stock = %+v note=%s", quotes, note)
+	}
+	quoted, _, err := fixture.service.ReadPublicElasticStock(ctx, fixture.tenantID, []string{"westDC3"}, 3600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(quoted) != 1 || !quoted[0].PriceQuoted || quoted[0].PriceMilli != 2500 {
+		t.Fatalf("quoted stock = %+v", quoted)
+	}
+	if counter.deployCalls != 0 {
+		t.Fatal("quoted stock created a deployment")
+	}
+}
+
+func TestOperationErrorMatchesMessageLimit(t *testing.T) {
+	for _, field := range []string{"x", "测", "🙂", "\xff\xfe"} {
+		for _, count := range []int{1, 239, 240, 241} {
+			for _, suffix := range []string{"", "　\t\n", "　 next", strings.Repeat(" ", 300)} {
+				message := "  " + strings.Repeat(field, count) + suffix
+				want := strings.Join(strings.Fields(message), " ")
+				if runes := []rune(want); len(runes) > 240 {
+					want = string(runes[:240]) + "..."
+				}
+				failure := &OperationError{Operation: "query", Cause: &autodl.ProviderError{Code: "Error", Message: message}}
+				if got := failure.Error(); got != "AutoDL query failed: Error: "+want {
+					t.Fatalf("field %q, count %d, suffix %q: got %q", field, count, suffix, got)
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkOperationError(b *testing.B) {
+	const line = "retry after upstream timeout on resource query\n"
+	for _, repeats := range []int{1, 100, 2048} {
+		message := strings.Repeat(line, repeats)
+		b.Run(fmt.Sprintf("%dB", len(message)), func(b *testing.B) {
+			failure := &OperationError{Operation: "query", Cause: &autodl.ProviderError{
+				Code: "Unavailable", RequestID: "req-test", Message: message,
+			}}
+			normalized := strings.Join(strings.Fields(message), " ")
+			if len(normalized) > 240 {
+				normalized = normalized[:240] + "..."
+			}
+			want := "AutoDL query failed: Unavailable: " + normalized + " (req-test)"
+			for b.Loop() {
+				if failure.Error() != want {
+					b.Fatal("formatted error changed")
+				}
+			}
+		})
 	}
 }

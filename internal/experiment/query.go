@@ -76,6 +76,12 @@ func (s *Service) Get(ctx context.Context, principal agentauth.Principal, experi
 	if err := s.attachClosableRun(ctx, record, &views[0]); err != nil {
 		return View{}, err
 	}
+	stopReason := ""
+	if views[0].BackendObservation != nil {
+		stopReason = views[0].BackendObservation.StopReason
+	}
+	applyAttention(&views[0], stopReason)
+	views[0].FlexNotice = flexNotice(views[0], stopReason)
 	views[0].Assessment = assessExperiment(views[0])
 	return views[0], nil
 }
@@ -191,13 +197,23 @@ func (s *Service) List(ctx context.Context, principal agentauth.Principal, input
 	if len(states) > 0 {
 		query.Where(entexperiment.StateIn(states...))
 	}
-	records, err := query.Order(ent.Desc(entexperiment.FieldCreatedAt)).Limit(limit).All(ctx)
+	records, err := query.Order(ent.Desc(entexperiment.FieldCreatedAt)).Limit(limit).
+		WithProviderResources(func(q *ent.ProviderResourceQuery) {
+			q.Select(providerresource.FieldStopReason)
+		}).All(ctx)
 	if err != nil {
 		return result, err
 	}
-	result.Experiments = make([]View, 0, len(records))
-	for _, record := range records {
-		result.Experiments = append(result.Experiments, makeView(record))
+	result.Experiments = make([]View, len(records))
+	for i, record := range records {
+		var stopReason string
+		for _, resource := range record.Edges.ProviderResources {
+			if resource.StopReason != nil && strings.TrimSpace(*resource.StopReason) != "" {
+				stopReason = strings.TrimSpace(*resource.StopReason)
+			}
+		}
+		result.Experiments[i] = makeView(record)
+		applyAttention(&result.Experiments[i], stopReason)
 	}
 	if err := s.attachGraphState(ctx, principal.ProjectID, records, result.Experiments); err != nil {
 		return ListResult{}, err
@@ -217,29 +233,25 @@ func (s *Service) attachGraphState(ctx context.Context, projectID int, records [
 	for _, record := range records {
 		ids = append(ids, record.ID)
 	}
-	nodes, err := s.client.ResearchNode.Query().Where(researchnode.ExperimentIDIn(ids...)).WithStudy().All(ctx)
+	nodes, err := s.client.ResearchNode.Query().Where(researchnode.ExperimentIDIn(ids...)).
+		WithStudy(func(q *ent.StudyQuery) { q.Select(study.FieldPublicID) }).
+		Select(researchnode.FieldExperimentID, researchnode.FieldStudyID, researchnode.FieldKind).All(ctx)
 	if err != nil {
 		return err
 	}
-	linked := map[int]bool{}
-	studyByExperiment := map[int]string{}
+	// The unique experiment_id index allows at most one linked node per Experiment.
+	byExperiment := make(map[int]*ent.ResearchNode, len(nodes))
 	for _, node := range nodes {
-		if node.ExperimentID == nil {
-			continue
-		}
-		linked[*node.ExperimentID] = true
-		if node.Kind != researchnode.KindRun {
-			continue
-		}
-		if studyRecord, studyErr := node.Edges.StudyOrErr(); studyErr == nil && studyRecord != nil {
-			studyByExperiment[*node.ExperimentID] = studyRecord.PublicID.String()
+		if node.ExperimentID != nil {
+			byExperiment[*node.ExperimentID] = node
 		}
 	}
-	for index, record := range records {
-		views[index].GraphLinked = linked[record.ID]
-		views[index].Orphaned = hasStudy && !views[index].GraphLinked
-		if studyID := studyByExperiment[record.ID]; studyID != "" {
-			views[index].StudyID = studyID
+	for i, record := range records {
+		node := byExperiment[record.ID]
+		views[i].GraphLinked = node != nil
+		views[i].Orphaned = hasStudy && node == nil
+		if node != nil && node.Kind == researchnode.KindRun && node.Edges.Study != nil {
+			views[i].StudyID = node.Edges.Study.PublicID.String()
 		}
 	}
 	return nil

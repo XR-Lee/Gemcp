@@ -23,11 +23,7 @@ func (h *EnvironmentHandlers) List(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerList(c.Request.Context(), principal.TenantID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result.Environments})
+	writeData(c, http.StatusOK, result.Environments, err, h.writeError)
 }
 
 func (h *EnvironmentHandlers) Create(c *gin.Context) {
@@ -41,11 +37,7 @@ func (h *EnvironmentHandlers) Create(c *gin.Context) {
 		return
 	}
 	view, err := h.service.OwnerRegister(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"data": view})
+	writeData(c, http.StatusCreated, view, err, h.writeError)
 }
 
 func (h *EnvironmentHandlers) Remove(c *gin.Context) {
@@ -54,11 +46,7 @@ func (h *EnvironmentHandlers) Remove(c *gin.Context) {
 		return
 	}
 	view, err := h.service.OwnerRemove(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("environmentID"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": view})
+	writeData(c, http.StatusOK, view, err, h.writeError)
 }
 
 func (h *EnvironmentHandlers) writeError(c *gin.Context, err error) {

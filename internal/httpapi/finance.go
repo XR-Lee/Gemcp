@@ -25,11 +25,7 @@ func (h *FinanceHandlers) Dashboard(c *gin.Context) {
 	result, err := h.service.Dashboard(
 		c.Request.Context(), principal.TenantID, c.Query("period"), c.Query("project_id"),
 	)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *FinanceHandlers) Adjust(c *gin.Context) {

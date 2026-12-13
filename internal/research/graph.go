@@ -106,6 +106,42 @@ func legalEdge(fromKind, toKind researchnode.Kind, relation researchedge.Relatio
 	return false
 }
 
+// Index only the current read. Edge order is significant for traversal and verdicts.
+type studyGraph map[string]*studyNode
+
+type studyNode struct {
+	*NodeView
+	in, out *studyLink
+}
+
+type studyLink struct {
+	next     *studyLink
+	node     *studyNode
+	relation string
+}
+
+func indexStudy(view *StudyView) studyGraph {
+	nodes := make([]studyNode, len(view.Nodes))
+	g := make(studyGraph, len(nodes))
+	for i := range nodes {
+		nodes[i].NodeView = &view.Nodes[i]
+		g[nodes[i].ID] = &nodes[i]
+	}
+	// Allocate both directions together. Prepending in reverse preserves
+	// the original edge order without growing a slice for every node.
+	links := make([]struct{ in, out studyLink }, len(view.Edges))
+	for i := len(view.Edges) - 1; i >= 0; i-- {
+		edge := view.Edges[i]
+		from, to := g[edge.FromID], g[edge.ToID]
+		if from != nil && to != nil {
+			links[i].out = studyLink{next: from.out, node: to, relation: edge.Relation}
+			links[i].in = studyLink{next: to.in, node: from, relation: edge.Relation}
+			from.out, to.in = &links[i].out, &links[i].in
+		}
+	}
+	return g
+}
+
 func deriveNextActions(view *StudyView) []NextAction {
 	return gateInactiveStudy(view, deriveActiveNextActions(view))
 }
@@ -118,21 +154,8 @@ func deriveActiveNextActions(view *StudyView) []NextAction {
 			Detail: "Open a research question before preparing a paid Experiment.",
 		}}
 	}
-	outgoing := map[string][]EdgeView{}
-	for _, edge := range view.Edges {
-		outgoing[edge.FromID] = append(outgoing[edge.FromID], edge)
-	}
-	nodesByID := map[string]NodeView{}
-	var question, hypotheses []NodeView
-	for _, node := range view.Nodes {
-		nodesByID[node.ID] = node
-		switch node.Kind {
-		case "question":
-			question = append(question, node)
-		case "hypothesis":
-			hypotheses = append(hypotheses, node)
-		}
-	}
+	g := indexStudy(view)
+	hypotheses := nodesByKind(view.Nodes, "hypothesis")
 	actions := make([]NextAction, 0, 8)
 	add := func(action NextAction) {
 		if len(actions) >= 8 {
@@ -148,7 +171,7 @@ func deriveActiveNextActions(view *StudyView) []NextAction {
 	}
 	if len(hypotheses) == 0 {
 		fromID := ""
-		if len(question) > 0 {
+		if question := nodesByKind(view.Nodes, "question"); len(question) > 0 {
 			fromID = question[0].ID
 		}
 		add(NextAction{
@@ -158,33 +181,43 @@ func deriveActiveNextActions(view *StudyView) []NextAction {
 		})
 		return actions
 	}
-	addedPrepare := false
-	for i := len(hypotheses) - 1; i >= 0; i-- {
-		hypothesis := hypotheses[i]
-		kids := descendantsOf(outgoing, nodesByID, hypothesis.ID)
-		var terminalUnclosed, openRuns, results, observations, decisions []NodeView
-		hasRun := false
-		for _, node := range kids {
+	addedPrepare, newestOpen := false, false
+	for i := len(hypotheses) - 1; i >= 0 && len(actions) < 8; i-- {
+		hypothesis := g[hypotheses[i].ID]
+		var terminalUnclosed, openRuns []*studyNode
+		var result, evidence *studyNode
+		var hasRun, hasDecision, spawned bool
+		claims := 0
+		for _, node := range hypothesis.descendants(true) {
 			switch node.Kind {
 			case "run":
 				hasRun = true
-				if hasOutgoingKind(outgoing, nodesByID, node.ID, "result") {
+				if node.hasOutgoingKind("result") {
 					continue
 				}
 				if _, terminal := terminalExperimentStates[node.ExperimentState]; node.ExperimentID != "" && terminal {
 					terminalUnclosed = append(terminalUnclosed, node)
-					continue
+				} else {
+					openRuns = append(openRuns, node)
 				}
-				openRuns = append(openRuns, node)
 			case "result":
-				results = append(results, node)
+				result = node
 			case "observation":
-				observations = append(observations, node)
+				// Typed claims alone do not justify record_decision.
+				if node.SystemWritten && node.MetricSource != metricSourceAsserted {
+					evidence = node
+				} else {
+					claims++
+				}
 			case "decision":
-				decisions = append(decisions, node)
+				hasDecision = true
+				spawned = spawned || node.hasOutgoingKind("hypothesis")
 			}
 		}
-		observations = appendIncomingClaims(observations, view.Edges, nodesByID, hypothesis.ID)
+		open := len(terminalUnclosed)+len(openRuns) > 0
+		if i == len(hypotheses)-1 {
+			newestOpen = open
+		}
 		for _, node := range terminalUnclosed {
 			add(NextAction{
 				Kind: "close_run", Tool: "close_run", FromNodeID: node.ID, ExperimentID: node.ExperimentID,
@@ -199,18 +232,14 @@ func deriveActiveNextActions(view *StudyView) []NextAction {
 				Detail: "Poll get_experiment for state, log_tail, and metrics on hypothesis \"" + hypothesis.Title + "\". Do not SSH or infer metrics from logs.",
 			})
 		}
-		evidence := experimentEvidenceObservations(observations)
-		if len(decisions) == 0 && (len(results) > 0 || len(evidence) > 0) && len(terminalUnclosed) == 0 && len(openRuns) == 0 {
-			fromID := hypothesis.ID
-			detail := "Decide whether the evidence supports \"" + hypothesis.Title + "\" before preparing another Experiment."
-			if len(results) > 0 {
-				latest := results[len(results)-1]
-				fromID = latest.ID
-				detail = decisionDetail(outgoing, nodesByID, latest, hypothesis)
-			} else if len(evidence) > 0 {
-				latest := evidence[len(evidence)-1]
-				fromID = latest.ID
-				detail = "Observation \"" + latest.Title + "\" is on hypothesis \"" + hypothesis.Title + "\". Record a decision before proposing the next Experiment."
+		if !hasDecision && (result != nil || evidence != nil) && !open {
+			var fromID, detail string
+			if result != nil {
+				fromID = result.ID
+				detail = decisionDetail(result, hypothesis)
+			} else {
+				fromID = evidence.ID
+				detail = "Observation \"" + evidence.Title + "\" is on hypothesis \"" + hypothesis.Title + "\". Record a decision before proposing the next Experiment."
 			}
 			add(NextAction{
 				Kind: "record_decision", Tool: "update_research_workspace", FromNodeID: fromID,
@@ -219,7 +248,7 @@ func deriveActiveNextActions(view *StudyView) []NextAction {
 			})
 			continue
 		}
-		if len(decisions) > 0 && len(terminalUnclosed) == 0 && len(openRuns) == 0 && !decisionSpawnedHypothesis(outgoing, nodesByID, decisions) {
+		if hasDecision && !open && !spawned {
 			add(NextAction{
 				Kind: "prepare_experiment", Tool: "prepare_experiment", FromNodeID: hypothesis.ID,
 				Title:  "Prepare the next Experiment for " + hypothesis.Title,
@@ -230,7 +259,7 @@ func deriveActiveNextActions(view *StudyView) []NextAction {
 		}
 		if !hasRun {
 			detail := prepareRouteDetail(view, "from_node_id must be this hypothesis or a plan under it. The confirmation digest binds that origin; submit_prepared_experiment writes the run.")
-			if claims := outsideClaimCount(observations); claims > 0 {
+			if claims > 0 {
 				noun := "outside claims"
 				if claims == 1 {
 					noun = "outside claim"
@@ -245,17 +274,15 @@ func deriveActiveNextActions(view *StudyView) []NextAction {
 			addedPrepare = true
 		}
 	}
-	if !addedPrepare && len(actions) < 8 {
+	if !addedPrepare && !newestOpen && len(actions) < 8 {
 		newest := hypotheses[len(hypotheses)-1]
-		if !hasOpenRun(outgoing, nodesByID, newest.ID) {
-			add(NextAction{
-				Kind: "prepare_experiment", Tool: "prepare_experiment", FromNodeID: newest.ID,
-				Title:  "Prepare the next Experiment for " + newest.Title,
-				Detail: prepareRouteDetail(view, "Existing runs and observations are on the Graph. Propose the next Experiment from this hypothesis."),
-			})
-		}
+		add(NextAction{
+			Kind: "prepare_experiment", Tool: "prepare_experiment", FromNodeID: newest.ID,
+			Title:  "Prepare the next Experiment for " + newest.Title,
+			Detail: prepareRouteDetail(view, "Existing runs and observations are on the Graph. Propose the next Experiment from this hypothesis."),
+		})
 	}
-	if shouldSuggestPlanSync(view) && len(actions) < 8 {
+	if len(actions) < 8 && shouldSuggestPlanSync(view) {
 		add(NextAction{
 			Kind: "export_plan_sync", Tool: "export_research_plan_sync",
 			Title:  "Export a research-plan docs patch",
@@ -267,13 +294,13 @@ func deriveActiveNextActions(view *StudyView) []NextAction {
 
 // decisionDetail tells the agent what the latest result already says about the
 // hypothesis, so a failed run is never presented as evidence either way.
-func decisionDetail(outgoing map[string][]EdgeView, nodes map[string]NodeView, result, hypothesis NodeView) string {
+func decisionDetail(result, hypothesis *studyNode) string {
 	subject := "Result \"" + result.Title + "\""
 	claim := "\"" + hypothesis.Title + "\""
 	if result.Status == string(researchnode.StatusFailed) {
 		return subject + " did not produce valid evidence, so it neither supports nor contradicts " + claim + ". Record a decision, such as fixing the failure and preparing a rerun."
 	}
-	if verdict := resultVerdict(outgoing, nodes, result.ID, hypothesis.ID); verdict == verdictSupports || verdict == verdictContradicts {
+	if verdict := result.resultVerdict(hypothesis); verdict == verdictSupports || verdict == verdictContradicts {
 		return subject + " is recorded as " + verdict + " for " + claim + ". Record a decision before preparing another Experiment."
 	}
 	return subject + " is on " + claim + " without a supports or contradicts verdict. Record a decision on what the evidence means before preparing another Experiment."
@@ -282,23 +309,19 @@ func decisionDetail(outgoing map[string][]EdgeView, nodes map[string]NodeView, r
 // resultVerdict reads the verdict close_run recorded through the result's
 // highlight observation: supports, contradicts, inconclusive, or "" when the
 // result has no highlight.
-func resultVerdict(outgoing map[string][]EdgeView, nodes map[string]NodeView, resultID, hypothesisID string) string {
-	for _, edge := range outgoing[resultID] {
-		if edge.Relation != string(researchedge.RelationLeadsTo) || nodes[edge.ToID].Kind != "observation" {
-			continue
+func (result *studyNode) resultVerdict(hypothesis *studyNode) string {
+	for edge := result.out; edge != nil; edge = edge.next {
+		if edge.relation == "leads_to" && edge.node.Kind == "observation" {
+			return edge.node.observationVerdict(hypothesis)
 		}
-		return observationVerdict(outgoing, edge.ToID, hypothesisID)
 	}
 	return ""
 }
 
-func observationVerdict(outgoing map[string][]EdgeView, observationID, hypothesisID string) string {
-	for _, edge := range outgoing[observationID] {
-		if edge.ToID != hypothesisID {
-			continue
-		}
-		if edge.Relation == verdictSupports || edge.Relation == verdictContradicts {
-			return edge.Relation
+func (observation *studyNode) observationVerdict(hypothesis *studyNode) string {
+	for edge := observation.out; edge != nil; edge = edge.next {
+		if edge.node == hypothesis && (edge.relation == verdictSupports || edge.relation == verdictContradicts) {
+			return edge.relation
 		}
 	}
 	return verdictInconclusive
@@ -363,51 +386,6 @@ func gateInactiveStudy(view *StudyView, active []NextAction) []NextAction {
 	return actions
 }
 
-// experimentEvidenceObservations are Gemcp-written observations that are not
-// typed claims. Asserted observations do not justify record_decision.
-func experimentEvidenceObservations(observations []NodeView) []NodeView {
-	out := make([]NodeView, 0)
-	for _, node := range observations {
-		if node.SystemWritten && node.MetricSource != metricSourceAsserted {
-			out = append(out, node)
-		}
-	}
-	return out
-}
-
-func appendIncomingClaims(observations []NodeView, edges []EdgeView, nodes map[string]NodeView, hypothesisID string) []NodeView {
-	seen := map[string]bool{}
-	for _, node := range observations {
-		seen[node.ID] = true
-	}
-	for _, edge := range edges {
-		if edge.ToID != hypothesisID || (edge.Relation != string(researchedge.RelationSupports) && edge.Relation != string(researchedge.RelationContradicts)) {
-			continue
-		}
-		node, ok := nodes[edge.FromID]
-		if !ok || node.Kind != "observation" || seen[node.ID] {
-			continue
-		}
-		seen[node.ID] = true
-		observations = append(observations, node)
-	}
-	return observations
-}
-
-func outsideClaimCount(observations []NodeView) int {
-	evidence := map[string]bool{}
-	for _, node := range experimentEvidenceObservations(observations) {
-		evidence[node.ID] = true
-	}
-	count := 0
-	for _, node := range observations {
-		if !evidence[node.ID] {
-			count++
-		}
-	}
-	return count
-}
-
 func prepareRouteDetail(view *StudyView, base string) string {
 	if view == nil || view.Route == nil || strings.TrimSpace(view.Route.CodeRefPattern) == "" {
 		return base
@@ -427,58 +405,38 @@ func shouldSuggestPlanSync(view *StudyView) bool {
 	return false
 }
 
-func descendantsOf(outgoing map[string][]EdgeView, nodes map[string]NodeView, startID string) []NodeView {
-	seen := map[string]bool{startID: true}
-	queue := []string{startID}
-	var out []NodeView
-	for len(queue) > 0 {
-		id := queue[0]
-		queue = queue[1:]
-		for _, edge := range outgoing[id] {
-			if seen[edge.ToID] {
-				continue
+// Walk in breadth-first order, stopping at follow-up hypotheses. For guidance
+// and plan sync, append outside claims without traversing their other edges.
+func (root *studyNode) descendants(includeClaims bool) []*studyNode {
+	if root == nil {
+		return nil
+	}
+	seen := map[*studyNode]bool{root: true}
+	queue := []*studyNode{root}
+	for i := 0; i < len(queue); i++ {
+		for edge := queue[i].out; edge != nil; edge = edge.next {
+			node := edge.node
+			if node.Kind != "hypothesis" && !seen[node] {
+				seen[node] = true
+				queue = append(queue, node)
 			}
-			seen[edge.ToID] = true
-			node, ok := nodes[edge.ToID]
-			if !ok {
-				continue
-			}
-			// Stop at hypothesis boundaries: evidence past a follow-up
-			// hypothesis belongs to that hypothesis, not to every ancestor.
-			if node.Kind == "hypothesis" {
-				continue
-			}
-			out = append(out, node)
-			queue = append(queue, node.ID)
 		}
 	}
-	return out
-}
-
-func hasOpenRun(outgoing map[string][]EdgeView, nodes map[string]NodeView, hypothesisID string) bool {
-	for _, node := range descendantsOf(outgoing, nodes, hypothesisID) {
-		if node.Kind != "run" {
-			continue
-		}
-		if !hasOutgoingKind(outgoing, nodes, node.ID, "result") {
-			return true
+	if includeClaims {
+		for edge := root.in; edge != nil; edge = edge.next {
+			node := edge.node
+			if node.Kind == "observation" && !seen[node] && (edge.relation == verdictSupports || edge.relation == verdictContradicts) {
+				seen[node] = true
+				queue = append(queue, node)
+			}
 		}
 	}
-	return false
+	return queue[1:]
 }
 
-func hasOutgoingKind(outgoing map[string][]EdgeView, nodes map[string]NodeView, fromID, kind string) bool {
-	for _, edge := range outgoing[fromID] {
-		if nodes[edge.ToID].Kind == kind {
-			return true
-		}
-	}
-	return false
-}
-
-func decisionSpawnedHypothesis(outgoing map[string][]EdgeView, nodes map[string]NodeView, decisions []NodeView) bool {
-	for _, decision := range decisions {
-		if hasOutgoingKind(outgoing, nodes, decision.ID, "hypothesis") {
+func (n *studyNode) hasOutgoingKind(kind string) bool {
+	for edge := n.out; edge != nil; edge = edge.next {
+		if edge.node.Kind == kind {
 			return true
 		}
 	}

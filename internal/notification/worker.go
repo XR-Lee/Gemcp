@@ -14,6 +14,7 @@ import (
 	"github.com/XR-Lee/Gemcp/ent/serviceheartbeat"
 	"github.com/XR-Lee/Gemcp/internal/secrets"
 	"github.com/XR-Lee/Gemcp/internal/servicehealth"
+	"github.com/XR-Lee/Gemcp/internal/validation"
 )
 
 const maxDeliveryAttempts = 5
@@ -168,7 +169,7 @@ func (w *Worker) deliver(ctx context.Context, record *ent.Notification, now time
 }
 
 func (w *Worker) deliveryFailed(record *ent.Notification, setting *ent.NotificationSetting, now time.Time, cause error) error {
-	message := boundedError(cause)
+	message := validation.BoundedMessage(cause.Error(), 512)
 	update := record.Update().SetLastError(message)
 	if record.Attempts >= maxDeliveryAttempts {
 		update.SetState(entnotification.StateFailed)
@@ -190,13 +191,4 @@ func redactSecret(err error, secret string) error {
 		return err
 	}
 	return errors.New(strings.ReplaceAll(err.Error(), secret, "[REDACTED]"))
-}
-
-func boundedError(err error) string {
-	value := strings.Join(strings.Fields(err.Error()), " ")
-	runes := []rune(value)
-	if len(runes) > 512 {
-		return string(runes[:512]) + "..."
-	}
-	return value
 }

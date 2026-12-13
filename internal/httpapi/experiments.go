@@ -40,11 +40,7 @@ func (h *ExperimentHandlers) List(c *gin.Context) {
 	result, err := h.service.OwnerList(c.Request.Context(), principal.TenantID, c.Query("project_id"), experiment.ListInput{
 		Limit: limit, States: c.QueryArray("state"),
 	})
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result.Experiments})
+	writeData(c, http.StatusOK, result.Experiments, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) Get(c *gin.Context) {
@@ -54,11 +50,7 @@ func (h *ExperimentHandlers) Get(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerGet(c.Request.Context(), principal.TenantID, c.Query("project_id"), c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) Artifacts(c *gin.Context) {
@@ -68,11 +60,7 @@ func (h *ExperimentHandlers) Artifacts(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerArtifacts(c.Request.Context(), principal.TenantID, c.Query("project_id"), c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) ReadArtifact(c *gin.Context) {
@@ -82,11 +70,7 @@ func (h *ExperimentHandlers) ReadArtifact(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerReadArtifact(c.Request.Context(), principal.TenantID, c.Query("project_id"), c.Param("id"), c.Param("name"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) Attempts(c *gin.Context) {
@@ -96,11 +80,7 @@ func (h *ExperimentHandlers) Attempts(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerAttempts(c.Request.Context(), principal.TenantID, c.Query("project_id"), c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) Cost(c *gin.Context) {
@@ -110,11 +90,7 @@ func (h *ExperimentHandlers) Cost(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerCost(c.Request.Context(), principal.TenantID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) AgentReadiness(c *gin.Context) {
@@ -123,11 +99,7 @@ func (h *ExperimentHandlers) AgentReadiness(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerReadiness(c.Request.Context(), principal.TenantID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) RepositoryReadiness(c *gin.Context) {
@@ -138,11 +110,7 @@ func (h *ExperimentHandlers) RepositoryReadiness(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 60*time.Second)
 	defer cancel()
 	result, err := h.service.OwnerRepositoryReadiness(ctx, principal.TenantID, c.Query("project_id"), c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) Prepare(c *gin.Context) {
@@ -158,11 +126,7 @@ func (h *ExperimentHandlers) Prepare(c *gin.Context) {
 	result, err := h.service.OwnerPrepare(
 		c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input,
 	)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) SubmitPrepared(c *gin.Context) {
@@ -178,11 +142,7 @@ func (h *ExperimentHandlers) SubmitPrepared(c *gin.Context) {
 	result, err := h.service.OwnerSubmitPrepared(
 		c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("proposalID"), input,
 	)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) ListWorkloads(c *gin.Context) {
@@ -191,11 +151,7 @@ func (h *ExperimentHandlers) ListWorkloads(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerListWorkloads(c.Request.Context(), principal.TenantID, c.Param("id"))
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result.Workloads})
+	writeData(c, http.StatusOK, result.Workloads, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) PreviewWorkload(c *gin.Context) {
@@ -209,11 +165,7 @@ func (h *ExperimentHandlers) PreviewWorkload(c *gin.Context) {
 		return
 	}
 	result, err := h.service.OwnerPreviewWorkload(c.Request.Context(), principal.TenantID, c.Param("id"), input)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) SaveWorkload(c *gin.Context) {
@@ -229,11 +181,7 @@ func (h *ExperimentHandlers) SaveWorkload(c *gin.Context) {
 	result, err := h.service.OwnerSaveWorkload(
 		c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input,
 	)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusCreated, gin.H{"data": result})
+	writeData(c, http.StatusCreated, result, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) Operations(c *gin.Context) {
@@ -252,11 +200,7 @@ func (h *ExperimentHandlers) Operations(c *gin.Context) {
 		limit = parsed
 	}
 	result, err := h.service.OwnerOperations(c.Request.Context(), principal.TenantID, c.Param("id"), limit)
-	if err != nil {
-		h.writeError(c, err)
-		return
-	}
-	c.JSON(http.StatusOK, gin.H{"data": result})
+	writeData(c, http.StatusOK, result, err, h.writeError)
 }
 
 func (h *ExperimentHandlers) writeError(c *gin.Context, err error) {

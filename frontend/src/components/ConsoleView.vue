@@ -1235,7 +1235,7 @@ onUnmounted(() => {
       </section>
 
       <FinanceView v-if="activeView === 'finance'" :active="true" :projects="projects" @unauthorized="emit('signedOut')" />
-      <AgentView v-if="activeView === 'agents'" :active="true" :project="selectedProject" :runtime="runtimeStatus" @unauthorized="emit('signedOut')" @open-nodes="activeView = 'nodes'" />
+      <AgentView v-if="activeView === 'agents'" :active="true" :project="selectedProject" :runtime="runtimeStatus" :edition="props.build?.edition" @unauthorized="emit('signedOut')" @open-nodes="activeView = 'nodes'" />
       <NodeView v-if="activeView === 'nodes'" :active="true" :projects="projects" :build="props.build" :ssh-cloud-enabled="Boolean(runtimeStatus?.ssh_cloud_enabled)" @unauthorized="emit('signedOut')" @open-agents="activeView = 'agents'" />
       <div v-show="activeView === 'provider'" class="persistent-view"><ProviderView :active="activeView === 'provider'" @unauthorized="emit('signedOut')" /></div>
       <NotificationView v-if="activeView === 'notifications'" :active="true" @unauthorized="emit('signedOut')" />

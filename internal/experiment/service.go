@@ -94,12 +94,6 @@ type GraphBinder interface {
 	ValidatePreparedBind(context.Context, agentauth.Principal, string) error
 }
 
-func WithGraphBinder(binder GraphBinder) ServiceOption {
-	return func(service *Service) {
-		service.graphBinder = binder
-	}
-}
-
 func (s *Service) SetGraphBinder(binder GraphBinder) {
 	s.graphBinder = binder
 }

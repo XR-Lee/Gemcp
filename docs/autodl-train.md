@@ -39,11 +39,20 @@ PUT /api/v1/projects/{project}/agent-tokens/{token}/flex-lease
   "max_gpu_num": 1,
   "gpu_names": ["RTX 4090"],
   "image_uuids": ["image-0123abcd"],
+  "regions": ["westDC2", "westDC3"],
   "expires_at": "2026-12-31T00:00:00Z"
 }
 ```
 
-`per_run_milli` cannot exceed the Project per-run cap. `period_milli` cannot exceed the monthly budget. `price_to_milli` is the Owner's worst-case milli-CNY per GPU-hour; the Agent cannot lower it to shrink the reservation. A run inside the lease, the image list, the GPU list, and both caps is submitted by the server. The budget reservation, audit event `flex.auto_confirmed`, emergency stop, and secret box stay on the existing path. A run outside the lease comes back as a proposal and still needs the exact digest. `DELETE` the same path to clear the lease. With no lease, flex still records the rows and never spends.
+`per_run_milli` cannot exceed the Project per-run cap. `period_milli` cannot exceed the monthly budget. `price_to_milli` is the Owner's worst-case milli-CNY per GPU-hour; the Agent cannot lower it to shrink the reservation and cannot set the lease. Optional `regions` lists Public Elastic region codes the lease may use. Private Cloud, Cloud SSH, and self-hosted codes are rejected. The Owner console **Lease** button calls this same PUT and DELETE. It does not add another authorization model.
+
+A run inside the lease, the image list, the GPU list, the region list, and both caps is submitted by the server. The budget reservation, audit event `flex.auto_confirmed`, emergency stop, and secret box stay on the existing path. A run outside the lease comes back as a proposal and a reason and still needs the exact digest. `DELETE` the same path to clear the lease. With no lease, flex still records the rows and never spends. `get_project_options.flex_lease.present` is `false` in that case; the field is not omitted.
+
+`get_project_options.elastic_stock` is a read-only Public Elastic inventory: region, GPU name, idle count, and price. It does not spend and does not create a deployment. Tests use a fixture reader when no AutoDL credential is configured. The documented stock endpoint does not return a unit price; `price_quoted` is false unless the response includes one, and `price_milli` is then the ceiling sent as `price_to`.
+
+If the lease lists regions and the named region has no stock, the server may place another allowlisted region that has stock. The actual region is written into `confirmation_summary` and the `flex.auto_confirmed` audit, and the confirmation digest binds that region. This is not a silent switch, and it does not fall back to Private Cloud, Cloud SSH, or a self-hosted node. If no allowlisted region has stock, the result is `no_stock` plus the stock snapshot. Nothing is submitted.
+
+`replace_flex_training` replaces a failed, preempted, or out-of-stock Public Elastic job inside the same lease: same repository, commit, argv, and image. `gpu_num` cannot exceed the lease `max_gpu_num` or the original count. `replica_num` stays 1. It is the same digest and lease path, not a new spend path. MCP is pull-only. `get_experiment` carries preemption, no-stock, and the stop reason. `list_experiments` stays compact and sets `needs_detail` when that detail should be read. Owner SMTP is unchanged; the Agent is not pushed.
 
 An inline or uploaded entrypoint is not part of this switch. The Runner still fetches a Git archive.
 
@@ -72,7 +81,7 @@ Studies already stored in PostgreSQL are not deleted. While this edition is on, 
 
 ### What this edition does not add
 
-Multi-GPU is the confirmed resource profile `gpu_num` on one container. Public Elastic still sends that container to the confirmed region (`dc_list`). `internal/execution/provider.go` creates every deployment with `replica_num=1` and `parallelism_num=1`. Failed infrastructure attempts retry inside `GEMCP_MAX_ATTEMPTS`. There is no tool to scale a running deployment or to replace a live machine. Those remain follow-ups; they should keep the same digest confirmation and must not reopen the research Graph.
+Multi-GPU is the confirmed resource profile `gpu_num` on one container. Public Elastic still sends that container to the confirmed region (`dc_list`). `internal/execution/provider.go` creates every deployment with `replica_num=1` and `parallelism_num=1`. Failed infrastructure attempts retry inside `GEMCP_MAX_ATTEMPTS`. There is no tool to scale a running deployment or to replace a live machine. `replace_flex_training` only replaces a failed, preempted, or out-of-stock job, still inside the lease and the digest. It must not reopen the research Graph.
 
 The research packages and tables stay compiled in. A later change can split them behind a build tag if a smaller binary is worth the extra test matrix. This switch is the safe cut: the default test suite runs the full edition, and the slim tests cover what is exposed and what is rejected.
 
@@ -97,7 +106,17 @@ GEMCP_EDITION=autodl-train ./bin/gemcp watchdog
 
 只有 `GEMCP_EDITION=autodl-train` 时才能再设 `GEMCP_AUTODL_FLEX=true`。重启后才会出现 MCP 工具 `run_flex_training`。Agent 传入 GitHub URL、ref、argv、镜像 UUID、GPU 名称和数量、公有弹性区域，以及可选的 `/root/autodl-fs/` 数据集路径。Gemcp 自己写下仓库、环境、GPU 档案和数据集绑定。Token 所属的 Project 仍是预算边界。公开仓库会立即激活；私有仓库只返回 Deploy Key 公钥，装上之前不会花钱。
 
-自动确认是 Agent Token 上的租约，用 `PUT /api/v1/projects/{project}/agent-tokens/{token}/flex-lease` 写入。单次上限不能超过 Project 的单次上限，周期上限不能超过月度预算。`price_to_milli` 是 Owner 认定的每 GPU 小时最坏毫元，Agent 不能把它改小来缩小预留。租约覆盖的运行由服务端提交，预算预留、审计 `flex.auto_confirmed`、紧急停止和秘密盒都还在。超出租约的运行退回提案，仍要确认精确 digest。没有租约时，flex 只登记记录，不会花钱。内联或上传的入口程序不在这次改动里，Runner 仍然拉取 Git 归档。
+自动确认是 Agent Token 上的租约，用 `PUT /api/v1/projects/{project}/agent-tokens/{token}/flex-lease` 写入。控制台的「租约」按钮走同一条 PUT 和 DELETE，不另造授权模型。单次上限不能超过 Project 的单次上限，周期上限不能超过月度预算。`price_to_milli` 是 Owner 认定的每 GPU 小时最坏毫元，Agent 不能设置租约，也不能把它改小来缩小预留。可选的 `regions` 只接受公有弹性区域代码，不接受私有云、Cloud SSH 或自建节点。
+
+租约覆盖的运行由服务端提交，预算预留、审计 `flex.auto_confirmed`、紧急停止和秘密盒都还在。超出租约的运行退回提案和原因，仍要确认精确 digest。没有租约时，flex 只登记记录，不会花钱。`get_project_options.flex_lease.present` 此时为 `false`，不会省略这个字段。
+
+`get_project_options.elastic_stock` 是只读的公有弹性库存：区域、卡型、空闲数量和标价。不花钱，不创建 deployment。没有 AutoDL 凭据时用 fixture 测完。文档里的库存接口不返回单价；响应里没有单价时 `price_quoted` 为 false，`price_milli` 是查询时带上的上限，不是行情价。
+
+租约列了允许区域，且 Agent 点名的区域没货时，服务端可以改放到另一个允许且有货的区域。实际区域写进 `confirmation_summary` 和 `flex.auto_confirmed` 审计，确认 digest 绑的也是这个实际区域。这不是静默换区，也不会落到私有云、Cloud SSH 或自建节点。允许区域都没货时返回 `no_stock` 和库存快照，不提交。
+
+`replace_flex_training` 在同一条租约里替换失败、被抢占或没货的公有弹性作业：同一仓库、同一 commit、同一 argv、同一镜像。`gpu_num` 不能超过租约上限，也不能超过原来的数量。`replica_num` 保持 1。它不是绕过摘要和租约的新花钱路径。MCP 是拉模式。抢占、没货和停止原因在 `get_experiment` 里。`list_experiments` 保持紧凑，需要看详情时带 `needs_detail`。Owner 的 SMTP 通知不变，不给 Agent 推送。
+
+内联或上传的入口程序不在这次改动里，Runner 仍然拉取 Git 归档。
 
 ### 还在
 
@@ -124,6 +143,6 @@ PostgreSQL 里已经有的 Study 不会被删除。这个版本开启时，即�
 
 ### 这个版本没有新加的能力
 
-多 GPU 是确认过的资源档案里的 `gpu_num`，作用在一个容器上。公有弹性仍把这个容器发到确认过的区域（`dc_list`）。`internal/execution/provider.go` 创建每个部署时 `replica_num=1`、`parallelism_num=1`。基础设施失败后的重试仍在 `GEMCP_MAX_ATTEMPTS` 之内。没有工具可以扩大正在运行的部署，也没有工具可以替换一台活着的机器。这些留作后续；后续仍应走同一条 digest 确认，并且不应该把研究 Graph 再打开。
+多 GPU 是确认过的资源档案里的 `gpu_num`，作用在一个容器上。公有弹性仍把这个容器发到确认过的区域（`dc_list`）。`internal/execution/provider.go` 创建每个部署时 `replica_num=1`、`parallelism_num=1`。基础设施失败后的重试仍在 `GEMCP_MAX_ATTEMPTS` 之内。没有工具可以扩大正在运行的部署，也没有工具可以替换一台活着的机器。`replace_flex_training` 只替换失败、被抢占或没货的作业，仍然走租约和 digest，不应该把研究 Graph 再打开。
 
 研究相关的包和表仍然编译在二进制里。如果以后值得为更小的二进制增加一套测试矩阵，可以再拆成构建标签。这次开关是风险更小的一刀：默认测试跑完整版本，精简测试只覆盖暴露了什么、拒绝了什么。

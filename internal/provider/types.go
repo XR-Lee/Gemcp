@@ -115,3 +115,14 @@ type DeploymentDetails struct {
 	Events             []Event     `json:"events"`
 	Truncated          []string    `json:"truncated,omitempty"`
 }
+
+// ElasticStockQuote is one read-only Public Elastic card count. PriceQuoted is
+// true only when the stock response included a unit price.
+type ElasticStockQuote struct {
+	Region      string
+	GPUName     string
+	Idle        int
+	Total       int
+	PriceMilli  int64
+	PriceQuoted bool
+}

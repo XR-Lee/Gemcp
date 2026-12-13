@@ -109,8 +109,8 @@ func (s *Service) enrichBackendObservation(ctx context.Context, record *ent.Expe
 		}
 		node, _ := assignment.Edges.NodeOrErr()
 		view.BackendObservation = &BackendObservationView{
-			Kind: "ssh_cloud", ID: assignment.PublicID.String(), State: string(assignment.State), StopReason: pointerString(assignment.StopReason),
-			LastError: pointerString(assignment.LastError), UpdatedAt: assignment.UpdatedAt, FinishedAt: assignment.FinishedAt,
+			Kind: "ssh_cloud", ID: assignment.PublicID.String(), State: string(assignment.State), StopReason: pointerText(assignment.StopReason),
+			LastError: pointerText(assignment.LastError), UpdatedAt: assignment.UpdatedAt, FinishedAt: assignment.FinishedAt,
 		}
 		if node != nil {
 			view.BackendObservation.NodeLabel = node.Label
@@ -142,8 +142,8 @@ func (s *Service) enrichBackendObservation(ctx context.Context, record *ent.Expe
 		}
 		node, _ := assignment.Edges.NodeOrErr()
 		view.BackendObservation = &BackendObservationView{
-			Kind: "self_hosted", ID: assignment.PublicID.String(), State: string(assignment.State), StopReason: pointerString(assignment.StopReason),
-			LastError: pointerString(assignment.LastError), CleanupComplete: cleanupComplete, UpdatedAt: assignment.UpdatedAt,
+			Kind: "self_hosted", ID: assignment.PublicID.String(), State: string(assignment.State), StopReason: pointerText(assignment.StopReason),
+			LastError: pointerText(assignment.LastError), CleanupComplete: cleanupComplete, UpdatedAt: assignment.UpdatedAt,
 			FinishedAt: assignment.FinishedAt,
 		}
 		if node != nil {
@@ -161,8 +161,8 @@ func (s *Service) enrichBackendObservation(ctx context.Context, record *ent.Expe
 	}
 	cleanup := resource.State == providerresource.StateDeleted || (resource.State == providerresource.StateError && resource.ProviderID == nil)
 	view.BackendObservation = &BackendObservationView{
-		Kind: view.ExecutionContext.Backend, ID: resource.PublicID.String(), ProviderID: pointerString(resource.ProviderID), State: string(resource.State),
-		Status: pointerString(resource.ProviderStatus), StopReason: pointerString(resource.StopReason), LastError: pointerString(resource.LastError),
+		Kind: view.ExecutionContext.Backend, ID: resource.PublicID.String(), ProviderID: pointerText(resource.ProviderID), State: string(resource.State),
+		Status: pointerText(resource.ProviderStatus), StopReason: pointerText(resource.StopReason), LastError: pointerText(resource.LastError),
 		CleanupComplete: cleanup, UpdatedAt: resource.UpdatedAt, FinishedAt: resource.DeletedAt,
 	}
 	return nil
@@ -216,11 +216,4 @@ func timelineDetail(metadata map[string]any) string {
 		}
 	}
 	return ""
-}
-
-func pointerString(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return strings.TrimSpace(*value)
 }

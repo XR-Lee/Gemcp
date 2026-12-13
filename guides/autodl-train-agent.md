@@ -31,4 +31,20 @@ Multi-GPU placement is the confirmed resource profile `gpu_num` on one AutoDL co
 
 If `tools/list` includes `run_flex_training`, the Owner enabled flex mode. Call it with the GitHub URL, argv, image UUID, GPU name, Public Elastic region, and an idempotency key. An optional `dataset_root` must be under `/root/autodl-fs/`. Do not register the repository, image, GPU profile, or dataset first, and do not create a Study.
 
-When the result says `submitted: true`, the Owner's standing lease covered that worst-case reservation. Budget was still reserved. When it returns a proposal and a reason such as `no_lease`, `per_run_cap`, `period_cap`, `image_not_allowed`, or `gpu_not_allowed`, do not spend: show the confirmation digest and wait for the Owner. A private repository returns a deploy public key and does not start. Reuse the same idempotency key to retry a submitted run.
+When the result says `submitted: true`, the Owner's standing lease covered that worst-case reservation. Budget was still reserved. When it returns a proposal and a reason such as `no_lease`, `lease_expired`, `per_run_cap`, `period_cap`, `image_not_allowed`, `gpu_not_allowed`, or `region_not_allowed`, do not spend: show the confirmation digest and wait for the Owner. A private repository returns a deploy public key and does not start. Reuse the same idempotency key to retry a submitted run.
+
+You cannot set the lease and you cannot lower `price_to_milli`. The Owner's ceiling is what the reservation uses.
+
+## Lease boundaries and stock
+
+Call `get_project_options` before `run_flex_training`. When flex mode is on, `flex_lease.present` is always set. `false` means there is no lease; do not treat a missing object as permission to spend. When `present` is true, the same object lists expiry, allowed images, GPU names, regions, and the milli-CNY caps.
+
+`elastic_stock` is a read-only Public Elastic inventory: which region has which card, how many are idle, and the price the source quoted. If `price_quoted` is false, `price_milli` is the ceiling used to filter stock, not a market quote. Reading stock does not spend and does not create a deployment. If the source is `unavailable`, say so; do not invent a region or a price.
+
+Do not switch regions yourself, and do not fall back to Private Cloud, Cloud SSH, or a self-hosted node. If the lease lists allowed regions and the region you named has no stock, the server may place another allowlisted region that has stock. That is not silent: `region_swapped` is true, and `confirmation_summary` plus the `flex.auto_confirmed` audit name the actual region. The confirmation digest binds that actual region. If no allowlisted region has stock, the result is `no_stock` plus `stock`. Nothing is submitted.
+
+## Replacing a failed elastic job
+
+MCP does not push preemption, no-stock, or stop events. `list_experiments` stays compact and sets `needs_detail` when you should call `get_experiment`. Read `flex_notice` there for the stop reason and whether a replacement is allowed.
+
+`replace_flex_training` is the replacement entry for a failed, preempted, or out-of-stock Public Elastic job. It keeps the same repository, commit, argv, and image. The GPU must stay inside the lease. `gpu_num` cannot exceed the original count or the lease `max_gpu_num`. `replica_num` stays 1; sending any other replica count is rejected. It uses the same lease and digest path. It is not a new way to spend, and it does not replace a machine that is still running. Keep using `get_experiment`, `cancel_experiment`, and `list_artifacts`.

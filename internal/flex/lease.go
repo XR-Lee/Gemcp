@@ -15,6 +15,7 @@ type Lease struct {
 	MaxGPUNum    int       `json:"max_gpu_num"`
 	GPUNames     []string  `json:"gpu_names"`
 	ImageUUIDs   []string  `json:"image_uuids"`
+	Regions      []string  `json:"regions,omitempty"`
 	ExpiresAt    time.Time `json:"expires_at"`
 }
 
@@ -59,6 +60,9 @@ func ValidateLease(lease Lease, maxExperimentMilli, monthlyBudgetMilli int64, no
 	if len(lease.GPUNames) == 0 || len(lease.ImageUUIDs) == 0 {
 		return errInvalid("gpu_names and image_uuids must each list at least one allowed value")
 	}
+	if err := validateRegions(lease.Regions); err != nil {
+		return err
+	}
 	if !lease.ExpiresAt.After(now) {
 		return errInvalid("expires_at must be in the future")
 	}
@@ -73,8 +77,9 @@ func ValidateLease(lease Lease, maxExperimentMilli, monthlyBudgetMilli int64, no
 
 // Decide reports whether this lease may auto-confirm a resolved proposal.
 // A missing lease is not an error: the caller returns the proposal for the
-// manual digest confirmation.
-func Decide(lease *Lease, now time.Time, reservation, periodCommitted int64, image, gpu string, gpuNum int) (bool, string) {
+// manual digest confirmation. region is checked only when the lease lists
+// allowed Public Elastic regions. An empty list does not authorize a swap.
+func Decide(lease *Lease, now time.Time, reservation, periodCommitted int64, image, gpu, region string, gpuNum int) (bool, string) {
 	if lease == nil {
 		return false, "no_lease"
 	}
@@ -86,6 +91,9 @@ func Decide(lease *Lease, now time.Time, reservation, periodCommitted int64, ima
 	}
 	if !containsFold(lease.GPUNames, gpu) {
 		return false, "gpu_not_allowed"
+	}
+	if len(lease.Regions) > 0 && !containsFold(lease.Regions, region) {
+		return false, "region_not_allowed"
 	}
 	if gpuNum < 1 || gpuNum > lease.MaxGPUNum {
 		return false, "gpu_num"
@@ -107,6 +115,37 @@ func containsFold(values []string, want string) bool {
 		}
 	}
 	return false
+}
+
+func validateRegions(regions []string) error {
+	if len(regions) > 16 {
+		return errInvalid("regions must list at most 16 values")
+	}
+	seen := map[string]struct{}{}
+	for _, region := range regions {
+		region = strings.TrimSpace(region)
+		if region == "" {
+			return errInvalid("regions must not contain an empty value")
+		}
+		if !publicElasticRegion(region) {
+			return errInvalid("regions must be Public Elastic region codes; private cloud, Cloud SSH, and self-hosted are not lease regions")
+		}
+		key := strings.ToLower(region)
+		if _, ok := seen[key]; ok {
+			return errInvalid("regions must not repeat a region")
+		}
+		seen[key] = struct{}{}
+	}
+	return nil
+}
+
+func publicElasticRegion(region string) bool {
+	switch strings.ToLower(strings.TrimSpace(region)) {
+	case "", "private", "ssh_cloud", "self_hosted", "local", "local_cpu":
+		return false
+	default:
+		return true
+	}
 }
 
 type leaseError string
