@@ -23,7 +23,7 @@ type evidenceFixture struct {
 	newBareRun   func(state string, metrics map[string]any) string
 }
 
-func newEvidenceFixture(t *testing.T, name string) evidenceFixture {
+func newEvidenceFixture(t testing.TB, name string) evidenceFixture {
 	t.Helper()
 	client := enttest.Open(t, dialect.SQLite, "file:"+name+"?mode=memory&cache=shared&_fk=1")
 	t.Cleanup(func() { client.Close() })
@@ -419,5 +419,114 @@ func TestAgentReadingStaysBesideTheCloseRunVerdict(t *testing.T) {
 		if !strings.Contains(export.Markdown, want) {
 			t.Fatalf("plan sync missing %q:\n%s", want, export.Markdown)
 		}
+	}
+}
+
+// Use the same bound runs and close_run evidence as the integrity tests.
+// Only reads are timed, including SQLite and Ent in the two service cases.
+func BenchmarkStudyRead(b *testing.B) {
+	f := newEvidenceFixture(b, "study-read")
+	for n := 1; n <= 40; n++ {
+		id := f.newRun("succeeded", map[string]any{"overall_accuracy": 0.91})
+		ws, err := f.service.AgentCloseRun(f.ctx, f.principal, CloseRunInput{
+			ExperimentID: id, Title: fmt.Sprintf("Augmentation seed %d", n), Verdict: "supports",
+		})
+		if err != nil {
+			b.Fatal(err)
+		}
+		if n != 1 && n != 40 {
+			continue
+		}
+		if len(ws.Study.Nodes) != 2+3*n || len(ws.Study.Edges) != 1+5*n {
+			b.Fatalf("unexpected fixture: %d nodes, %d edges", len(ws.Study.Nodes), len(ws.Study.Edges))
+		}
+		identities, err := experimentIdentities(f.ctx, f.client, f.client.ResearchNode.Query().WithExperiment().AllX(f.ctx))
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Run(fmt.Sprintf("Records/%d", n), func(b *testing.B) {
+			for b.Loop() {
+				records := makeHypothesisRecords(*ws.Study, identities)
+				if len(records) != 1 || len(records[0].Experiments) != n || records[0].Experiments[n-1].Verdict != "supports" {
+					b.Fatal("incomplete hypothesis records")
+				}
+			}
+		})
+		b.Run(fmt.Sprintf("Workspace/%d", n), func(b *testing.B) {
+			for b.Loop() {
+				got, err := f.service.AgentWorkspace(f.ctx, f.principal, WorkspaceInput{})
+				if err != nil || len(got.Study.Hypotheses[0].Experiments) != n || len(got.NextActions) == 0 {
+					b.Fatalf("incomplete workspace: %v", err)
+				}
+			}
+		})
+		b.Run(fmt.Sprintf("Export/%d", n), func(b *testing.B) {
+			for b.Loop() {
+				got, err := f.service.AgentExportPlanSync(f.ctx, f.principal, PlanSyncInput{})
+				if err != nil || strings.Count(got.Markdown, "Verdict: supports.") != n {
+					b.Fatalf("incomplete plan: %v", err)
+				}
+			}
+		})
+	}
+}
+
+func BenchmarkPlanSyncMarkdown(b *testing.B) {
+	view := &StudyView{Name: "Ablations", Question: "Which variants improve accuracy?", Status: "active",
+		Nodes: []NodeView{{ID: "q", Kind: "question", Title: "Ablations"}}}
+	for i := range 42 {
+		h, a, c := fmt.Sprintf("h%d", i), fmt.Sprintf("a%d", i), fmt.Sprintf("c%d", i)
+		view.Nodes = append(view.Nodes, NodeView{ID: h, Kind: "hypothesis", Title: "Variant " + h},
+			NodeView{ID: a, Kind: "observation", Title: "Lab note " + a}, NodeView{ID: c, Kind: "observation", Title: "Prior work " + c})
+		view.Edges = append(view.Edges, EdgeView{FromID: "q", ToID: h, Relation: "leads_to"},
+			EdgeView{FromID: h, ToID: a, Relation: "leads_to"}, EdgeView{FromID: a, ToID: h, Relation: "supports"},
+			EdgeView{FromID: c, ToID: h, Relation: "contradicts"})
+	}
+	view.Hypotheses = makeHypothesisRecords(*view, nil)
+	ws := Workspace{Study: view, NextActions: deriveNextActions(view)}
+	for b.Loop() {
+		doc := renderPlanSyncMarkdown(ws, "research-plan", "research-plan/STATUS.md", time.Time{})
+		if strings.Count(doc, "- Observation (") != 84 {
+			b.Fatal("missing or duplicate observations")
+		}
+	}
+}
+
+func hasEdge(edges []EdgeView, fromID, toID, relation string) bool {
+	for _, edge := range edges {
+		if edge.FromID == fromID && edge.ToID == toID && edge.Relation == relation {
+			return true
+		}
+	}
+	return false
+}
+
+func TestGraphReadPreservesConflictingClaimsAndLegacyHighlights(t *testing.T) {
+	view := StudyView{
+		Nodes: []NodeView{
+			{ID: "h", Kind: "hypothesis", Title: "Hypothesis"},
+			{ID: "run", Kind: "run", Title: "Run"}, {ID: "old", Kind: "run", Title: "Legacy run", CommitSHA: "abcdef1"},
+			{ID: "result", Kind: "result", Title: "Result"},
+			{ID: "positive", Kind: "observation", Title: "Positive"},
+			{ID: "negative", Kind: "observation", Title: "Negative"},
+			{ID: "highlight", Kind: "observation", Title: "Measured", SystemWritten: true},
+			{ID: "legacy", Kind: "observation", Title: "By commit", CommitSHA: "abcdef1"},
+		},
+		Edges: []EdgeView{
+			{FromID: "h", ToID: "run", Relation: "leads_to"}, {FromID: "h", ToID: "old", Relation: "leads_to"},
+			{FromID: "run", ToID: "result", Relation: "produced"},
+			{FromID: "h", ToID: "positive", Relation: "leads_to"}, {FromID: "h", ToID: "legacy", Relation: "leads_to"},
+			{FromID: "result", ToID: "negative", Relation: "leads_to"}, {FromID: "result", ToID: "positive", Relation: "leads_to"},
+			{FromID: "result", ToID: "highlight", Relation: "leads_to"},
+			{FromID: "positive", ToID: "h", Relation: "supports"}, {FromID: "negative", ToID: "h", Relation: "contradicts"},
+			{FromID: "highlight", ToID: "h", Relation: "supports"}, {FromID: "legacy", ToID: "h", Relation: "contradicts"},
+		},
+	}
+	runs := makeHypothesisRecords(view, nil)[0].Experiments
+	if got := runs[0]; got.HighlightTitle != "Measured" || got.Verdict != "supports" || got.AgentReading != "conflict" || got.AgentReadingTitle != "Negative" {
+		t.Fatalf("system verdict and Agent readings: %+v", got)
+	}
+	if got := runs[1]; got.HighlightTitle != "By commit" || got.Verdict != "contradicts" {
+		t.Fatalf("commit match lost to earlier claim: %+v", got)
 	}
 }
