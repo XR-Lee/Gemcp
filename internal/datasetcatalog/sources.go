@@ -145,5 +145,3 @@ func SourceMaps(values []SourceFile) []map[string]string {
 	}
 	return result
 }
-
-func HasSources(values []SourceFile) bool { return len(values) > 0 }

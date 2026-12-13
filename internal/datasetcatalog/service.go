@@ -2,7 +2,6 @@ package datasetcatalog
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"path"
 	"strings"
@@ -489,10 +488,4 @@ func Snapshot(views []View) []map[string]any {
 		})
 	}
 	return result
-}
-
-func EqualSnapshots(left, right []map[string]any) bool {
-	encodedLeft, leftErr := json.Marshal(left)
-	encodedRight, rightErr := json.Marshal(right)
-	return leftErr == nil && rightErr == nil && string(encodedLeft) == string(encodedRight)
 }

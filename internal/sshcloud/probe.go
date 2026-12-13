@@ -71,11 +71,9 @@ func (s *Service) openNode(ctx context.Context, node Target, credential Credenti
 }
 
 type hostHint struct {
-	Hostname        string
-	PID1            string
-	Systemd         string
-	Nvidia0         string
-	AutoDLContainer bool
+	Hostname string
+	PID1     string
+	Systemd  string
 }
 
 func collectHostHint(ctx context.Context, conn Conn) hostHint {
@@ -93,41 +91,20 @@ func parseHostHint(raw string) hostHint {
 		switch key {
 		case "hostname":
 			hint.Hostname = value
-			hint.AutoDLContainer = strings.Contains(strings.ToLower(value), "autodl-container")
 		case "pid1":
 			hint.PID1 = value
 		case "systemd":
 			hint.Systemd = value
-		case "nvidia0":
-			hint.Nvidia0 = value
 		}
 	}
 	return hint
 }
 
-func (h hostHint) containerWithoutSystemd() bool {
-	return h.Systemd == "no" || h.AutoDLContainer || strings.Contains(strings.ToLower(h.Hostname), "autodl-container")
-}
-
 func (h hostHint) hostKind() string {
-	if h.containerWithoutSystemd() {
+	if h.Systemd == "no" || strings.Contains(strings.ToLower(h.Hostname), "autodl-container") {
 		return "autodl_container"
 	}
 	return "host"
-}
-
-func (h hostHint) dockerNetwork() string {
-	if h.containerWithoutSystemd() {
-		return "none"
-	}
-	return "bridge"
-}
-
-func (h hostHint) storageDriver() string {
-	if h.containerWithoutSystemd() {
-		return "vfs"
-	}
-	return ""
 }
 
 func inspectVisibleGPU(ctx context.Context, conn Conn) ([]GPU, error) {
@@ -159,7 +136,6 @@ echo gemcp-host-hint
 echo hostname=$(hostname 2>/dev/null || uname -n)
 echo pid1=$(ps -p 1 -o comm= 2>/dev/null | tr -d ' ')
 echo systemd=$(test -d /run/systemd/system && echo yes || echo no)
-echo nvidia0=$(test -e /dev/nvidia0 && echo yes || echo no)
 `
 
 func parseNVIDIASMI(raw string) ([]GPU, error) {
@@ -170,7 +146,7 @@ func parseNVIDIASMI(raw string) ([]GPU, error) {
 		if line == "" {
 			continue
 		}
-		parts := splitCSV(line)
+		parts := strings.Split(line, ",")
 		if len(parts) < 3 {
 			return nil, invalid("nvidia-smi inventory is invalid")
 		}
@@ -183,24 +159,6 @@ func parseNVIDIASMI(raw string) ([]GPU, error) {
 		gpus = append(gpus, GPU{Name: name, UUID: uuid, MemoryBytes: memoryMiB << 20})
 	}
 	return gpus, nil
-}
-
-func splitCSV(line string) []string {
-	parts := strings.Split(line, ",")
-	result := make([]string, 0, len(parts))
-	for _, part := range parts {
-		result = append(result, strings.TrimSpace(part))
-	}
-	return result
-}
-
-func linuxAMD64(arch string) bool {
-	switch strings.ToLower(strings.TrimSpace(arch)) {
-	case "x86_64", "amd64":
-		return true
-	default:
-		return false
-	}
 }
 
 func inventoryMap(inventory Inventory) map[string]any {
