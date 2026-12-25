@@ -18,6 +18,7 @@ import (
 	"github.com/XR-Lee/Gemcp/internal/runner"
 	"github.com/XR-Lee/Gemcp/internal/secrets"
 	"github.com/XR-Lee/Gemcp/internal/selfhosted"
+	"github.com/XR-Lee/Gemcp/internal/sshcloud"
 	"github.com/google/uuid"
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -264,6 +265,77 @@ func TestEngineDispatchesSelfHostedProfileWithoutAutoDL(t *testing.T) {
 	if commands, _ := f.client.NodeCommand.Query().Count(ctx); commands != 1 {
 		t.Fatalf("Node Commands=%d", commands)
 	}
+}
+
+// A control plane that stopped between the writes of a finalization leaves a
+// terminal Assignment under an active Experiment. With one global slot, that
+// Experiment used to block every queued one.
+func TestHalfTerminalCloudSSHRunDoesNotBlockTheQueue(t *testing.T) {
+	f := newExecutionFixture(t)
+	ctx := context.Background()
+	environment, err := f.client.Environment.Create().SetProjectID(f.project.ID).SetBackend("ssh_cloud").SetName("ssh-env").
+		SetImageUUID(sshcloud.HostImage).Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := f.client.ResourceProfile.Create().SetProjectID(f.project.ID).SetBackend("ssh_cloud").SetName("ssh-profile").
+		SetRegion("ssh_cloud").SetGpuNames([]string{"host"}).SetGpuNum(1).SetCudaFrom(1).SetCudaTo(1).
+		SetCPUFrom(1).SetCPUTo(8).SetMemoryFromGB(1).SetMemoryToGB(32).SetPriceFromMilli(0).SetPriceToMilli(0).Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ciphertext, err := sshcloud.EncryptCredential(f.box, sshcloud.Credential{Method: "password", Password: "cloud-instance-password"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node, err := f.client.CloudSSHNode.Create().SetTenantID(f.tenant.ID).SetLabel("node").SetSSHHost("203.0.113.10").SetSSHUser("ubuntu").
+		SetAuthMethod("password").SetCredentialCiphertext(ciphertext).SetStatus("active").Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.client.CloudSSHProjectAccess.Create().SetTenantID(f.tenant.ID).SetNodeID(node.ID).SetProjectID(f.project.ID).Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	config := sshcloud.DefaultConfig()
+	config.Enabled = true
+	config.InstanceID = "scheduler-test"
+	service, err := sshcloud.NewService(f.client, f.box, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.engine.sshCloud = service.WithDial(func(context.Context, sshcloud.Target, sshcloud.Credential, string) (sshcloud.Conn, string, error) {
+		return nil, "", errors.New("host is unreachable")
+	})
+	var ids []int
+	for range 2 {
+		record, err := f.client.Experiment.Create().SetTenantID(f.tenant.ID).SetProjectID(f.project.ID).
+			SetEnvironmentID(environment.ID).SetResourceProfileID(profile.ID).SetCommitSha(sshcloud.HostCommit).
+			SetCommand("echo trained").SetMaxRuntimeSeconds(300).SetTimeoutExtensionSeconds(60).SetTerminationGraceSeconds(5).
+			SetRepositorySnapshot(map[string]any{"source": "host"}).
+			SetEnvironmentSnapshot(map[string]any{"backend": "ssh_cloud", "image_uuid": sshcloud.HostImage}).
+			SetResourceSnapshot(map[string]any{"backend": "ssh_cloud"}).SetOutputPath("managed://experiments/test/outputs").
+			SetReservedCostMilli(0).SetNextAttemptAt(f.now).Save(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, record.ID)
+	}
+	tick := func(first, second string) {
+		t.Helper()
+		if err := f.engine.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+		states := []string{f.client.Experiment.GetX(ctx, ids[0]).State, f.client.Experiment.GetX(ctx, ids[1]).State}
+		if states[0] != first || states[1] != second {
+			t.Fatalf("states = %v, want [%s %s]", states, first, second)
+		}
+	}
+	tick("provisioning", "queued")
+	if err := f.client.CloudSSHAssignment.Update().SetState("succeeded").SetExitCode(0).SetFinishedAt(f.now).Exec(ctx); err != nil {
+		t.Fatal(err)
+	}
+	tick("succeeded", "queued")
+	tick("succeeded", "provisioning")
 }
 
 func TestDisabledDispatchDoesNotIssuePendingCreate(t *testing.T) {

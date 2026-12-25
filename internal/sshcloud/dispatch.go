@@ -79,7 +79,7 @@ func (s *Service) Dispatch(ctx context.Context, tx *ent.Tx, experiment *ent.Expe
 		return false, err
 	}
 	if _, err := tx.Experiment.UpdateOneID(experiment.ID).
-		SetState("provisioning").SetProviderResourceID(resourceID).SetProviderStatus("assignment_pending").
+		SetState("provisioning").SetProviderResourceID(resourceID).SetProviderStatus(assignmentPending).
 		Save(ctx); err != nil {
 		return false, err
 	}
