@@ -35,6 +35,7 @@ func TestExperimentErrorsKeepGraphRefusals(t *testing.T) {
 			status: http.StatusBadRequest, code: "EXPERIMENT_DIGEST_MISMATCH",
 			message: "confirmation_digest does not match proposal proposal-1; resend the digest returned by prepare_experiment",
 		},
+		{name: "already submitted", err: experiment.ErrProposalSubmitted, status: http.StatusConflict, code: "EXPERIMENT_PROPOSAL_SUBMITTED", message: "experiment proposal was already submitted"},
 		{name: "proposal drift", err: experiment.ErrProposalChanged, status: http.StatusConflict, code: "EXPERIMENT_PROPOSAL_CHANGED", message: "experiment proposal changed; prepare again and review the new digest"},
 	}
 	for _, test := range tests {

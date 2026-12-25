@@ -11,10 +11,12 @@ import (
 	"entgo.io/ent/dialect"
 	"github.com/XR-Lee/Gemcp/ent"
 	"github.com/XR-Lee/Gemcp/ent/enttest"
+	"github.com/XR-Lee/Gemcp/ent/experimentproposal"
 	"github.com/XR-Lee/Gemcp/ent/providerresource"
 	"github.com/XR-Lee/Gemcp/internal/agentauth"
 	"github.com/XR-Lee/Gemcp/internal/secrets"
 	"github.com/XR-Lee/Gemcp/internal/sshcloud"
+	"github.com/google/uuid"
 	_ "github.com/mattn/go-sqlite3"
 )
 
@@ -114,6 +116,26 @@ func validSubmit(f fixture, key string) SubmitInput {
 	}
 }
 
+// addSelfHostedRuntime gives the Project an unmetered runtime, the only kind
+// submit_experiment can use without an Owner approval.
+func addSelfHostedRuntime(t *testing.T, f fixture) (environmentID, resourceProfileID string) {
+	t.Helper()
+	ctx := context.Background()
+	environment, err := f.client.Environment.Create().SetProjectID(f.project.ID).SetBackend("self_hosted").
+		SetName("self-hosted").SetImageUUID("registry.example/train@sha256:" + strings.Repeat("a", 64)).Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := f.client.ResourceProfile.Create().SetProjectID(f.project.ID).SetBackend("self_hosted").
+		SetName("self-hosted").SetRegion("self_hosted").SetGpuNames([]string{"RTX 3090"}).SetGpuNum(1).
+		SetCudaFrom(118).SetCudaTo(128).SetCPUFrom(1).SetCPUTo(16).SetMemoryFromGB(1).SetMemoryToGB(64).
+		SetPriceFromMilli(0).SetPriceToMilli(0).Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return environment.PublicID.String(), profile.PublicID.String()
+}
+
 func TestSubmitRejectedWhenActiveStudyExists(t *testing.T) {
 	f := newFixture(t, 100000, 20000)
 	ctx := context.Background()
@@ -132,7 +154,9 @@ func TestSubmitSchedulesImmediatelyInUTC(t *testing.T) {
 	f := newFixture(t, 100000, 20000)
 	submissionTime := time.Date(2026, time.August, 30, 1, 30, 0, 0, time.FixedZone("BST", 60*60))
 	f.service.now = func() time.Time { return submissionTime }
-	result, err := f.service.Submit(context.Background(), f.principal, validSubmit(f, "utc-queue-0001"))
+	input := validSubmit(f, "utc-queue-0001")
+	input.EnvironmentID, input.ResourceProfileID = addSelfHostedRuntime(t, f)
+	result, err := f.service.Submit(context.Background(), f.principal, input)
 	if err != nil {
 		t.Fatalf("Submit() error = %v", err)
 	}
@@ -145,17 +169,19 @@ func TestSubmitSchedulesImmediatelyInUTC(t *testing.T) {
 func TestSubmitIsAtomicAndIdempotent(t *testing.T) {
 	f := newFixture(t, 100000, 20000)
 	ctx := context.Background()
-	first, err := f.service.Submit(ctx, f.principal, validSubmit(f, "request-0001"))
+	input := validSubmit(f, "request-0001")
+	input.EnvironmentID, input.ResourceProfileID = addSelfHostedRuntime(t, f)
+	first, err := f.service.Submit(ctx, f.principal, input)
 	if err != nil {
 		t.Fatalf("Submit() error = %v", err)
 	}
-	if first.Idempotent || first.Experiment.State != "queued" || first.Experiment.ExecutionMode != "shell" || len(first.Experiment.Argv) != 0 || first.Experiment.ReservedCostMilli != 6575 {
+	if first.Idempotent || first.Experiment.State != "queued" || first.Experiment.ExecutionMode != "shell" || len(first.Experiment.Argv) != 0 || first.Experiment.ReservedCostMilli != 0 {
 		t.Fatalf("unexpected first result: %+v", first)
 	}
-	if first.Experiment.ProjectID != f.project.PublicID.String() || first.Experiment.EnvironmentID != f.environment.PublicID.String() {
+	if first.Experiment.ProjectID != f.project.PublicID.String() || first.Experiment.EnvironmentID != input.EnvironmentID {
 		t.Fatalf("missing snapshot IDs: %+v", first.Experiment)
 	}
-	second, err := f.service.Submit(ctx, f.principal, validSubmit(f, "request-0001"))
+	second, err := f.service.Submit(ctx, f.principal, input)
 	if err != nil {
 		t.Fatalf("idempotent Submit() error = %v", err)
 	}
@@ -169,7 +195,7 @@ func TestSubmitIsAtomicAndIdempotent(t *testing.T) {
 		t.Fatalf("budget entry count = %d", count)
 	}
 
-	conflict := validSubmit(f, "request-0001")
+	conflict := input
 	conflict.Command = "python other.py"
 	if _, err := f.service.Submit(ctx, f.principal, conflict); !errors.Is(err, ErrIdempotencyConflict) {
 		t.Fatalf("conflicting Submit() error = %v", err)
@@ -179,10 +205,7 @@ func TestSubmitIsAtomicAndIdempotent(t *testing.T) {
 func TestGetIncludesCurrentRunnerBootstrapStatus(t *testing.T) {
 	f := newFixture(t, 100000, 20000)
 	ctx := context.Background()
-	submitted, err := f.service.Submit(ctx, f.principal, validSubmit(f, "runner-status-0001"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	submitted := submitPaid(t, f)
 	experimentRecord, err := f.service.getRecord(ctx, f.project.ID, submitted.Experiment.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -239,10 +262,7 @@ func TestGetIncludesCurrentRunnerBootstrapStatus(t *testing.T) {
 func TestArtifactsRegistersAutoDLLaunchDiagnosticsAfterDispatch(t *testing.T) {
 	f := newFixture(t, 100000, 20000)
 	ctx := context.Background()
-	submitted, err := f.service.Submit(ctx, f.principal, validSubmit(f, "request-artifacts"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	submitted := submitPaid(t, f)
 	before, err := f.service.Artifacts(ctx, f.principal, submitted.Experiment.ID)
 	if err != nil || len(before.Artifacts) != 0 {
 		t.Fatalf("queued artifacts=%+v err=%v", before, err)
@@ -263,10 +283,7 @@ func TestArtifactsRegistersAutoDLLaunchDiagnosticsAfterDispatch(t *testing.T) {
 func TestGetIncludesRegisteredArtifactsAndSettlement(t *testing.T) {
 	f := newFixture(t, 100000, 20000)
 	ctx := context.Background()
-	submitted, err := f.service.Submit(ctx, f.principal, validSubmit(f, "request-get-artifacts"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	submitted := submitPaid(t, f)
 	listed, err := f.service.List(ctx, f.principal, ListInput{})
 	if err != nil || len(listed.Experiments) != 1 || len(listed.Experiments[0].Artifacts) != 0 || listed.Experiments[0].BudgetFinalizedAt != nil {
 		t.Fatalf("List() expanded detail settlement: %+v, %v", listed, err)
@@ -308,14 +325,34 @@ func TestGetIncludesRegisteredArtifactsAndSettlement(t *testing.T) {
 	}
 }
 
-func TestSubmitEnforcesHardBudget(t *testing.T) {
+func TestApprovedProposalStillObeysHardBudget(t *testing.T) {
+	// One smoke proposal reserves 3825, so the budget holds one but not two.
 	f := newFixture(t, 7000, 7000)
 	ctx := context.Background()
-	if _, err := f.service.Submit(ctx, f.principal, validSubmit(f, "request-0001")); err != nil {
-		t.Fatalf("first Submit() error = %v", err)
+	service := preparedService(t, f, 2)
+	proposals := make([]*PreparedProposal, 0, 2)
+	for range 2 {
+		prepared, err := service.Prepare(ctx, f.principal, validPrepare())
+		if err != nil || !prepared.Proposal.Eligible {
+			t.Fatalf("Prepare() = %+v, %v", prepared, err)
+		}
+		approveProposal(t, service, f.principal, prepared.Proposal)
+		proposals = append(proposals, prepared.Proposal)
 	}
-	if _, err := f.service.Submit(ctx, f.principal, validSubmit(f, "request-0002")); !errors.Is(err, ErrBudgetExceeded) {
-		t.Fatalf("second Submit() error = %v", err)
+	if _, err := service.SubmitPrepared(ctx, f.principal, SubmitPreparedInput{ProposalID: proposals[0].ID, ConfirmationDigest: proposals[0].ConfirmationDigest}); err != nil {
+		t.Fatalf("first SubmitPrepared() error = %v", err)
+	}
+	if _, err := service.SubmitPrepared(ctx, f.principal, SubmitPreparedInput{ProposalID: proposals[1].ID, ConfirmationDigest: proposals[1].ConfirmationDigest}); !errors.Is(err, ErrProposalBlocked) {
+		t.Fatalf("second SubmitPrepared() error = %v", err)
+	}
+	// The submitting transaction checks the ledger itself, for submissions that
+	// pass the preflight at the same time.
+	record, err := f.client.ExperimentProposal.Query().Where(experimentproposal.PublicIDEQ(uuid.MustParse(proposals[1].ID))).Only(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.createPreparedExperiment(ctx, f.principal, record.ID, record.ConfirmationDigest, nil); !errors.Is(err, ErrBudgetExceeded) {
+		t.Fatalf("second transaction error = %v", err)
 	}
 	if count, _ := f.client.Experiment.Query().Count(ctx); count != 1 {
 		t.Fatalf("experiment count = %d", count)
@@ -325,21 +362,8 @@ func TestSubmitEnforcesHardBudget(t *testing.T) {
 func TestSubmitSelfHostedIsUnmeteredAndUsesManagedOutput(t *testing.T) {
 	f := newFixture(t, 1, 1)
 	ctx := context.Background()
-	environment, err := f.client.Environment.Create().SetProjectID(f.project.ID).SetBackend("self_hosted").
-		SetName("self-hosted").SetImageUUID("registry.example/train@sha256:" + strings.Repeat("a", 64)).Save(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	profile, err := f.client.ResourceProfile.Create().SetProjectID(f.project.ID).SetBackend("self_hosted").
-		SetName("self-hosted").SetRegion("self_hosted").SetGpuNames([]string{"RTX 3090"}).SetGpuNum(1).
-		SetCudaFrom(118).SetCudaTo(128).SetCPUFrom(1).SetCPUTo(16).SetMemoryFromGB(1).SetMemoryToGB(64).
-		SetPriceFromMilli(0).SetPriceToMilli(0).Save(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	input := validSubmit(f, "request-self-hosted")
-	input.EnvironmentID = environment.PublicID.String()
-	input.ResourceProfileID = profile.PublicID.String()
+	input.EnvironmentID, input.ResourceProfileID = addSelfHostedRuntime(t, f)
 	result, err := f.service.Submit(ctx, f.principal, input)
 	if err != nil {
 		t.Fatal(err)
@@ -371,10 +395,7 @@ func TestSubmitRejectsUnimplementedSecretInjection(t *testing.T) {
 
 func TestOwnerAttemptsExposeResultsWithoutRunnerCredentials(t *testing.T) {
 	f := newFixture(t, 100000, 20000)
-	submitted, err := f.service.Submit(context.Background(), f.principal, validSubmit(f, "request-attempts"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	submitted := submitPaid(t, f)
 	experimentRecord, err := f.client.Experiment.Query().Only(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -400,10 +421,7 @@ func TestOwnerAttemptsExposeResultsWithoutRunnerCredentials(t *testing.T) {
 func TestQueuedCancellationReleasesBudgetOnce(t *testing.T) {
 	f := newFixture(t, 100000, 20000)
 	ctx := context.Background()
-	submitted, err := f.service.Submit(ctx, f.principal, validSubmit(f, "request-0001"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	submitted := submitPaid(t, f)
 	cancelled, err := f.service.Cancel(ctx, f.principal, submitted.Experiment.ID)
 	if err != nil {
 		t.Fatalf("Cancel() error = %v", err)
@@ -450,10 +468,7 @@ func TestProjectCreditIncreasesAvailableSchedulingCapacity(t *testing.T) {
 func TestRunningCancellationDurablyRequestsOwnedResourceStop(t *testing.T) {
 	f := newFixture(t, 100000, 20000)
 	ctx := context.Background()
-	submitted, err := f.service.Submit(ctx, f.principal, validSubmit(f, "request-0001"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	submitted := submitPaid(t, f)
 	experimentRecord, _ := f.client.Experiment.Query().Only(ctx)
 	_, _ = experimentRecord.Update().SetState("running").Save(ctx)
 	providerAccount, err := f.client.ProviderAccount.Create().SetTenantID(f.principal.TenantID).SetName("provider").
@@ -499,7 +514,9 @@ func TestProjectBoundaryAndCommitFailure(t *testing.T) {
 		t.Fatalf("cross-project Submit() error = %v", err)
 	}
 	f.verifier.err = errors.New("not reachable")
-	if _, err := f.service.Submit(context.Background(), f.principal, validSubmit(f, "request-0002")); !errors.Is(err, ErrCommitVerification) {
+	unreachable := validSubmit(f, "request-0002")
+	unreachable.EnvironmentID, unreachable.ResourceProfileID = addSelfHostedRuntime(t, f)
+	if _, err := f.service.Submit(context.Background(), f.principal, unreachable); !errors.Is(err, ErrCommitVerification) {
 		t.Fatalf("commit failure error = %v", err)
 	}
 }
@@ -517,10 +534,7 @@ func TestReserveCostRoundsWithoutOverflow(t *testing.T) {
 func TestOwnerQueriesEnforceTenantBoundary(t *testing.T) {
 	f := newFixture(t, 100000, 20000)
 	ctx := context.Background()
-	submitted, err := f.service.Submit(ctx, f.principal, validSubmit(f, "request-0001"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	submitted := submitPaid(t, f)
 	listed, err := f.service.OwnerList(ctx, f.principal.TenantID, f.project.PublicID.String(), ListInput{})
 	if err != nil || len(listed.Experiments) != 1 {
 		t.Fatalf("OwnerList() = %+v, %v", listed, err)
@@ -555,9 +569,7 @@ func TestOptionsAndList(t *testing.T) {
 		len(options.Onboarding.PublicCloud.NextSteps) == 0 || options.Onboarding.PublicCloud.NextSteps[0].Tool != "register_dataset_binding" {
 		t.Fatalf("public-cloud onboarding = %+v sources=%+v", options.Onboarding, options.DatasetSources)
 	}
-	if _, err := f.service.Submit(ctx, f.principal, validSubmit(f, "request-0001")); err != nil {
-		t.Fatal(err)
-	}
+	submitPaid(t, f)
 	listed, err := f.service.List(ctx, f.principal, ListInput{States: []string{"queued"}})
 	if err != nil || len(listed.Experiments) != 1 {
 		t.Fatalf("List() = %+v, %v", listed, err)

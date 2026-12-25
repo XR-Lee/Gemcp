@@ -47,7 +47,7 @@ make build
 ## Conventions
 
 - Prefer extending an existing MCP tool or Owner view over adding a parallel vocabulary.
-- Paid work stays `prepare_experiment` → Owner-confirmed digest → `submit_prepared_experiment` → `close_run`. Do not invent a path that spends from the question node alone.
+- Paid work stays `prepare_experiment` → Owner approval of the digest, stored by the console → `submit_prepared_experiment` → `close_run`. Do not invent a path that spends from the question node alone, and do not add an MCP tool or Token scope that can approve.
 - The three remote backends (AutoDL, Self-hosted, Cloud SSH) do not fall back to one another.
 - Frontend copy is bilingual at the call site: `t('English', '中文')`.
 - Changing `guides/agent-mcp.md` or `guides/owner-mcp.md` changes the live `/docs/*.md` routes and `get_usage_guide`. Keep them free of token-shaped examples (`gmc_…`, `Bearer gmc`).

@@ -165,6 +165,29 @@ func (h *ExperimentHandlers) Prepare(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"data": result})
 }
 
+// ApproveProposal stores the Owner's approval of an exact digest without
+// starting the Experiment. It is an Owner session route: Agent Tokens cannot
+// call it, and MCP has no equivalent tool.
+func (h *ExperimentHandlers) ApproveProposal(c *gin.Context) {
+	principal, ok := ownerPrincipal(c)
+	if !ok {
+		return
+	}
+	var input experiment.OwnerSubmitPreparedInput
+	if err := c.ShouldBindJSON(&input); err != nil {
+		writeError(c, http.StatusBadRequest, "INVALID_EXPERIMENT_CONFIRMATION", "confirmation_digest and confirmed are required")
+		return
+	}
+	result, err := h.service.OwnerApproveProposal(
+		c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), c.Param("proposalID"), input,
+	)
+	if err != nil {
+		h.writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"data": result})
+}
+
 func (h *ExperimentHandlers) SubmitPrepared(c *gin.Context) {
 	principal, ok := ownerPrincipal(c)
 	if !ok {
@@ -284,6 +307,8 @@ func (h *ExperimentHandlers) writeError(c *gin.Context, err error) {
 		writeError(c, http.StatusNotFound, "EXPERIMENT_PROPOSAL_NOT_FOUND", "experiment proposal not found")
 	case errors.Is(err, experiment.ErrProposalExpired):
 		writeError(c, http.StatusConflict, "EXPERIMENT_PROPOSAL_EXPIRED", "experiment proposal expired; prepare again")
+	case errors.Is(err, experiment.ErrProposalSubmitted):
+		writeError(c, http.StatusConflict, "EXPERIMENT_PROPOSAL_SUBMITTED", "experiment proposal was already submitted")
 	case errors.As(err, &digestMismatch):
 		writeError(c, http.StatusBadRequest, "EXPERIMENT_DIGEST_MISMATCH", digestMismatch.Error())
 	case errors.Is(err, experiment.ErrProposalChanged):

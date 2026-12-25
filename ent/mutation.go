@@ -20834,6 +20834,10 @@ type ExperimentProposalMutation struct {
 	confirmation_digest          *string
 	expires_at                   *time.Time
 	submitted_at                 *time.Time
+	approved_by                  *string
+	approved_at                  *time.Time
+	approved_digest              *string
+	approval_channel             *experimentproposal.ApprovalChannel
 	clearedFields                map[string]struct{}
 	tenant                       *int
 	clearedtenant                bool
@@ -22158,6 +22162,202 @@ func (m *ExperimentProposalMutation) ResetSubmittedAt() {
 	delete(m.clearedFields, experimentproposal.FieldSubmittedAt)
 }
 
+// SetApprovedBy sets the "approved_by" field.
+func (m *ExperimentProposalMutation) SetApprovedBy(s string) {
+	m.approved_by = &s
+}
+
+// ApprovedBy returns the value of the "approved_by" field in the mutation.
+func (m *ExperimentProposalMutation) ApprovedBy() (r string, exists bool) {
+	v := m.approved_by
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldApprovedBy returns the old "approved_by" field's value of the ExperimentProposal entity.
+// If the ExperimentProposal object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExperimentProposalMutation) OldApprovedBy(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldApprovedBy is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldApprovedBy requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldApprovedBy: %w", err)
+	}
+	return oldValue.ApprovedBy, nil
+}
+
+// ClearApprovedBy clears the value of the "approved_by" field.
+func (m *ExperimentProposalMutation) ClearApprovedBy() {
+	m.approved_by = nil
+	m.clearedFields[experimentproposal.FieldApprovedBy] = struct{}{}
+}
+
+// ApprovedByCleared returns if the "approved_by" field was cleared in this mutation.
+func (m *ExperimentProposalMutation) ApprovedByCleared() bool {
+	_, ok := m.clearedFields[experimentproposal.FieldApprovedBy]
+	return ok
+}
+
+// ResetApprovedBy resets all changes to the "approved_by" field.
+func (m *ExperimentProposalMutation) ResetApprovedBy() {
+	m.approved_by = nil
+	delete(m.clearedFields, experimentproposal.FieldApprovedBy)
+}
+
+// SetApprovedAt sets the "approved_at" field.
+func (m *ExperimentProposalMutation) SetApprovedAt(t time.Time) {
+	m.approved_at = &t
+}
+
+// ApprovedAt returns the value of the "approved_at" field in the mutation.
+func (m *ExperimentProposalMutation) ApprovedAt() (r time.Time, exists bool) {
+	v := m.approved_at
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldApprovedAt returns the old "approved_at" field's value of the ExperimentProposal entity.
+// If the ExperimentProposal object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExperimentProposalMutation) OldApprovedAt(ctx context.Context) (v *time.Time, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldApprovedAt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldApprovedAt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldApprovedAt: %w", err)
+	}
+	return oldValue.ApprovedAt, nil
+}
+
+// ClearApprovedAt clears the value of the "approved_at" field.
+func (m *ExperimentProposalMutation) ClearApprovedAt() {
+	m.approved_at = nil
+	m.clearedFields[experimentproposal.FieldApprovedAt] = struct{}{}
+}
+
+// ApprovedAtCleared returns if the "approved_at" field was cleared in this mutation.
+func (m *ExperimentProposalMutation) ApprovedAtCleared() bool {
+	_, ok := m.clearedFields[experimentproposal.FieldApprovedAt]
+	return ok
+}
+
+// ResetApprovedAt resets all changes to the "approved_at" field.
+func (m *ExperimentProposalMutation) ResetApprovedAt() {
+	m.approved_at = nil
+	delete(m.clearedFields, experimentproposal.FieldApprovedAt)
+}
+
+// SetApprovedDigest sets the "approved_digest" field.
+func (m *ExperimentProposalMutation) SetApprovedDigest(s string) {
+	m.approved_digest = &s
+}
+
+// ApprovedDigest returns the value of the "approved_digest" field in the mutation.
+func (m *ExperimentProposalMutation) ApprovedDigest() (r string, exists bool) {
+	v := m.approved_digest
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldApprovedDigest returns the old "approved_digest" field's value of the ExperimentProposal entity.
+// If the ExperimentProposal object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExperimentProposalMutation) OldApprovedDigest(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldApprovedDigest is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldApprovedDigest requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldApprovedDigest: %w", err)
+	}
+	return oldValue.ApprovedDigest, nil
+}
+
+// ClearApprovedDigest clears the value of the "approved_digest" field.
+func (m *ExperimentProposalMutation) ClearApprovedDigest() {
+	m.approved_digest = nil
+	m.clearedFields[experimentproposal.FieldApprovedDigest] = struct{}{}
+}
+
+// ApprovedDigestCleared returns if the "approved_digest" field was cleared in this mutation.
+func (m *ExperimentProposalMutation) ApprovedDigestCleared() bool {
+	_, ok := m.clearedFields[experimentproposal.FieldApprovedDigest]
+	return ok
+}
+
+// ResetApprovedDigest resets all changes to the "approved_digest" field.
+func (m *ExperimentProposalMutation) ResetApprovedDigest() {
+	m.approved_digest = nil
+	delete(m.clearedFields, experimentproposal.FieldApprovedDigest)
+}
+
+// SetApprovalChannel sets the "approval_channel" field.
+func (m *ExperimentProposalMutation) SetApprovalChannel(ec experimentproposal.ApprovalChannel) {
+	m.approval_channel = &ec
+}
+
+// ApprovalChannel returns the value of the "approval_channel" field in the mutation.
+func (m *ExperimentProposalMutation) ApprovalChannel() (r experimentproposal.ApprovalChannel, exists bool) {
+	v := m.approval_channel
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldApprovalChannel returns the old "approval_channel" field's value of the ExperimentProposal entity.
+// If the ExperimentProposal object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ExperimentProposalMutation) OldApprovalChannel(ctx context.Context) (v *experimentproposal.ApprovalChannel, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldApprovalChannel is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldApprovalChannel requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldApprovalChannel: %w", err)
+	}
+	return oldValue.ApprovalChannel, nil
+}
+
+// ClearApprovalChannel clears the value of the "approval_channel" field.
+func (m *ExperimentProposalMutation) ClearApprovalChannel() {
+	m.approval_channel = nil
+	m.clearedFields[experimentproposal.FieldApprovalChannel] = struct{}{}
+}
+
+// ApprovalChannelCleared returns if the "approval_channel" field was cleared in this mutation.
+func (m *ExperimentProposalMutation) ApprovalChannelCleared() bool {
+	_, ok := m.clearedFields[experimentproposal.FieldApprovalChannel]
+	return ok
+}
+
+// ResetApprovalChannel resets all changes to the "approval_channel" field.
+func (m *ExperimentProposalMutation) ResetApprovalChannel() {
+	m.approval_channel = nil
+	delete(m.clearedFields, experimentproposal.FieldApprovalChannel)
+}
+
 // ClearTenant clears the "tenant" edge to the Tenant entity.
 func (m *ExperimentProposalMutation) ClearTenant() {
 	m.clearedtenant = true
@@ -22381,7 +22581,7 @@ func (m *ExperimentProposalMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ExperimentProposalMutation) Fields() []string {
-	fields := make([]string, 0, 29)
+	fields := make([]string, 0, 33)
 	if m.public_id != nil {
 		fields = append(fields, experimentproposal.FieldPublicID)
 	}
@@ -22469,6 +22669,18 @@ func (m *ExperimentProposalMutation) Fields() []string {
 	if m.submitted_at != nil {
 		fields = append(fields, experimentproposal.FieldSubmittedAt)
 	}
+	if m.approved_by != nil {
+		fields = append(fields, experimentproposal.FieldApprovedBy)
+	}
+	if m.approved_at != nil {
+		fields = append(fields, experimentproposal.FieldApprovedAt)
+	}
+	if m.approved_digest != nil {
+		fields = append(fields, experimentproposal.FieldApprovedDigest)
+	}
+	if m.approval_channel != nil {
+		fields = append(fields, experimentproposal.FieldApprovalChannel)
+	}
 	return fields
 }
 
@@ -22535,6 +22747,14 @@ func (m *ExperimentProposalMutation) Field(name string) (ent.Value, bool) {
 		return m.ExpiresAt()
 	case experimentproposal.FieldSubmittedAt:
 		return m.SubmittedAt()
+	case experimentproposal.FieldApprovedBy:
+		return m.ApprovedBy()
+	case experimentproposal.FieldApprovedAt:
+		return m.ApprovedAt()
+	case experimentproposal.FieldApprovedDigest:
+		return m.ApprovedDigest()
+	case experimentproposal.FieldApprovalChannel:
+		return m.ApprovalChannel()
 	}
 	return nil, false
 }
@@ -22602,6 +22822,14 @@ func (m *ExperimentProposalMutation) OldField(ctx context.Context, name string) 
 		return m.OldExpiresAt(ctx)
 	case experimentproposal.FieldSubmittedAt:
 		return m.OldSubmittedAt(ctx)
+	case experimentproposal.FieldApprovedBy:
+		return m.OldApprovedBy(ctx)
+	case experimentproposal.FieldApprovedAt:
+		return m.OldApprovedAt(ctx)
+	case experimentproposal.FieldApprovedDigest:
+		return m.OldApprovedDigest(ctx)
+	case experimentproposal.FieldApprovalChannel:
+		return m.OldApprovalChannel(ctx)
 	}
 	return nil, fmt.Errorf("unknown ExperimentProposal field %s", name)
 }
@@ -22814,6 +23042,34 @@ func (m *ExperimentProposalMutation) SetField(name string, value ent.Value) erro
 		}
 		m.SetSubmittedAt(v)
 		return nil
+	case experimentproposal.FieldApprovedBy:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetApprovedBy(v)
+		return nil
+	case experimentproposal.FieldApprovedAt:
+		v, ok := value.(time.Time)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetApprovedAt(v)
+		return nil
+	case experimentproposal.FieldApprovedDigest:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetApprovedDigest(v)
+		return nil
+	case experimentproposal.FieldApprovalChannel:
+		v, ok := value.(experimentproposal.ApprovalChannel)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetApprovalChannel(v)
+		return nil
 	}
 	return fmt.Errorf("unknown ExperimentProposal field %s", name)
 }
@@ -22907,6 +23163,18 @@ func (m *ExperimentProposalMutation) ClearedFields() []string {
 	if m.FieldCleared(experimentproposal.FieldSubmittedAt) {
 		fields = append(fields, experimentproposal.FieldSubmittedAt)
 	}
+	if m.FieldCleared(experimentproposal.FieldApprovedBy) {
+		fields = append(fields, experimentproposal.FieldApprovedBy)
+	}
+	if m.FieldCleared(experimentproposal.FieldApprovedAt) {
+		fields = append(fields, experimentproposal.FieldApprovedAt)
+	}
+	if m.FieldCleared(experimentproposal.FieldApprovedDigest) {
+		fields = append(fields, experimentproposal.FieldApprovedDigest)
+	}
+	if m.FieldCleared(experimentproposal.FieldApprovalChannel) {
+		fields = append(fields, experimentproposal.FieldApprovalChannel)
+	}
 	return fields
 }
 
@@ -22932,6 +23200,18 @@ func (m *ExperimentProposalMutation) ClearField(name string) error {
 		return nil
 	case experimentproposal.FieldSubmittedAt:
 		m.ClearSubmittedAt()
+		return nil
+	case experimentproposal.FieldApprovedBy:
+		m.ClearApprovedBy()
+		return nil
+	case experimentproposal.FieldApprovedAt:
+		m.ClearApprovedAt()
+		return nil
+	case experimentproposal.FieldApprovedDigest:
+		m.ClearApprovedDigest()
+		return nil
+	case experimentproposal.FieldApprovalChannel:
+		m.ClearApprovalChannel()
 		return nil
 	}
 	return fmt.Errorf("unknown ExperimentProposal nullable field %s", name)
@@ -23027,6 +23307,18 @@ func (m *ExperimentProposalMutation) ResetField(name string) error {
 		return nil
 	case experimentproposal.FieldSubmittedAt:
 		m.ResetSubmittedAt()
+		return nil
+	case experimentproposal.FieldApprovedBy:
+		m.ResetApprovedBy()
+		return nil
+	case experimentproposal.FieldApprovedAt:
+		m.ResetApprovedAt()
+		return nil
+	case experimentproposal.FieldApprovedDigest:
+		m.ResetApprovedDigest()
+		return nil
+	case experimentproposal.FieldApprovalChannel:
+		m.ResetApprovalChannel()
 		return nil
 	}
 	return fmt.Errorf("unknown ExperimentProposal field %s", name)
@@ -36699,6 +36991,7 @@ type ProjectMutation struct {
 	termination_grace_seconds      *int
 	addtermination_grace_seconds   *int
 	timezone                       *string
+	approval_mode                  *project.ApprovalMode
 	clearedFields                  map[string]struct{}
 	tenant                         *int
 	clearedtenant                  bool
@@ -37499,6 +37792,42 @@ func (m *ProjectMutation) OldTimezone(ctx context.Context) (v string, err error)
 // ResetTimezone resets all changes to the "timezone" field.
 func (m *ProjectMutation) ResetTimezone() {
 	m.timezone = nil
+}
+
+// SetApprovalMode sets the "approval_mode" field.
+func (m *ProjectMutation) SetApprovalMode(pm project.ApprovalMode) {
+	m.approval_mode = &pm
+}
+
+// ApprovalMode returns the value of the "approval_mode" field in the mutation.
+func (m *ProjectMutation) ApprovalMode() (r project.ApprovalMode, exists bool) {
+	v := m.approval_mode
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldApprovalMode returns the old "approval_mode" field's value of the Project entity.
+// If the Project object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *ProjectMutation) OldApprovalMode(ctx context.Context) (v project.ApprovalMode, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldApprovalMode is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldApprovalMode requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldApprovalMode: %w", err)
+	}
+	return oldValue.ApprovalMode, nil
+}
+
+// ResetApprovalMode resets all changes to the "approval_mode" field.
+func (m *ProjectMutation) ResetApprovalMode() {
+	m.approval_mode = nil
 }
 
 // ClearTenant clears the "tenant" edge to the Tenant entity.
@@ -38858,7 +39187,7 @@ func (m *ProjectMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *ProjectMutation) Fields() []string {
-	fields := make([]string, 0, 14)
+	fields := make([]string, 0, 15)
 	if m.public_id != nil {
 		fields = append(fields, project.FieldPublicID)
 	}
@@ -38901,6 +39230,9 @@ func (m *ProjectMutation) Fields() []string {
 	if m.timezone != nil {
 		fields = append(fields, project.FieldTimezone)
 	}
+	if m.approval_mode != nil {
+		fields = append(fields, project.FieldApprovalMode)
+	}
 	return fields
 }
 
@@ -38937,6 +39269,8 @@ func (m *ProjectMutation) Field(name string) (ent.Value, bool) {
 		return m.TerminationGraceSeconds()
 	case project.FieldTimezone:
 		return m.Timezone()
+	case project.FieldApprovalMode:
+		return m.ApprovalMode()
 	}
 	return nil, false
 }
@@ -38974,6 +39308,8 @@ func (m *ProjectMutation) OldField(ctx context.Context, name string) (ent.Value,
 		return m.OldTerminationGraceSeconds(ctx)
 	case project.FieldTimezone:
 		return m.OldTimezone(ctx)
+	case project.FieldApprovalMode:
+		return m.OldApprovalMode(ctx)
 	}
 	return nil, fmt.Errorf("unknown Project field %s", name)
 }
@@ -39080,6 +39416,13 @@ func (m *ProjectMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetTimezone(v)
+		return nil
+	case project.FieldApprovalMode:
+		v, ok := value.(project.ApprovalMode)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetApprovalMode(v)
 		return nil
 	}
 	return fmt.Errorf("unknown Project field %s", name)
@@ -39246,6 +39589,9 @@ func (m *ProjectMutation) ResetField(name string) error {
 		return nil
 	case project.FieldTimezone:
 		m.ResetTimezone()
+		return nil
+	case project.FieldApprovalMode:
+		m.ResetApprovalMode()
 		return nil
 	}
 	return fmt.Errorf("unknown Project field %s", name)

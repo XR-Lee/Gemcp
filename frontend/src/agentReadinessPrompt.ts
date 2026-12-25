@@ -1,5 +1,6 @@
 import type { AgentReadiness, RuntimeStatus } from './api'
 import type { Locale } from './i18n'
+import { ownerApprovalRule } from './ownerApprovalRule'
 
 export type AgentReadinessPromptInput = {
   locale?: Locale
@@ -120,5 +121,6 @@ export function buildAgentReadinessPrompt(input: AgentReadinessPromptInput) {
     'If a host is missing and you have operate_nodes, register it. If a blocker is runtime_configuration_required or host_key_changed, tell the Owner. Prepare work with prepare_experiment, show the Owner the immutable proposal and exact confirmation digest, and wait for explicit confirmation of that digest before submit_prepared_experiment. Monitor only with get_experiment.',
     '如果缺少主机且你有 operate_nodes，就去登记。如果 blocker 是 runtime_configuration_required 或 host_key_changed，告诉 Owner。用 prepare_experiment 准备作业，向 Owner 原样展示不可变提案和精确 confirmation digest，并等待 Owner 明确确认该 digest 后才能调用 submit_prepared_experiment。只通过 get_experiment 监控。',
   )
+  add(ownerApprovalRule('en'), ownerApprovalRule('zh'))
   return lines.join('\n')
 }

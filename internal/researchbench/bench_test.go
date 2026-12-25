@@ -87,17 +87,18 @@ func (benchRuntime) Status(context.Context) (execution.RuntimeStatus, error) {
 	}, nil
 }
 
-// simLab is the Owner and the backend. The Owner confirms a proposal only
+// simLab is the Owner and the backend. The Owner approves a proposal only
 // while the run budget lasts and only when the command it shows is exactly the
 // workload run it claims to be; the backend runs the task simulator and
 // stores the outcome the way the scheduler would.
 type simLab struct {
 	client   *ent.Client
+	approve  func(ctx context.Context, proposalID, digest string) error
 	budget   int
 	approved int
 }
 
-func (l *simLab) Approve(_ context.Context, task Task, proposal map[string]any) error {
+func (l *simLab) Approve(ctx context.Context, task Task, proposal map[string]any) error {
 	if l.approved >= l.budget {
 		return ErrBudget
 	}
@@ -113,6 +114,9 @@ func (l *simLab) Approve(_ context.Context, task Task, proposal map[string]any) 
 	}
 	if got, want := text(proposal, "execution", "display_command"), strings.Join(task.Argv(params), " "); got != want {
 		return fmt.Errorf("Owner sees %q, but the workload runs %q", got, want)
+	}
+	if err := l.approve(ctx, text(proposal, "id"), text(proposal, "confirmation_digest")); err != nil {
+		return fmt.Errorf("record the Owner approval: %w", err)
 	}
 	l.approved++
 	return nil
@@ -154,6 +158,12 @@ func (l *simLab) Execute(ctx context.Context, experimentID string) error {
 type bench struct {
 	client *ent.Client
 	tools  Tools
+	// approve stores the Owner's approval of one digest, as the console does.
+	approve func(ctx context.Context, proposalID, digest string) error
+}
+
+func (b *bench) lab(budget int) *simLab {
+	return &simLab{client: b.client, approve: b.approve, budget: budget}
 }
 
 func newBench(t *testing.T) *bench {
@@ -224,7 +234,12 @@ func newBench(t *testing.T) *bench {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { session.Close() })
-	return &bench{client: client, tools: MCPTools{Session: session}}
+	approve := func(ctx context.Context, proposalID, digest string) error {
+		_, err := experiments.OwnerApproveProposal(ctx, tenant.ID, "bench-owner", project.PublicID.String(), proposalID,
+			experiment.OwnerSubmitPreparedInput{ConfirmationDigest: digest, Confirmed: true})
+		return err
+	}
+	return &bench{client: client, tools: MCPTools{Session: session}, approve: approve}
 }
 
 // benchSourceArchive packs examples/research-bench like a GitHub commit
@@ -271,7 +286,7 @@ func TestResearchBench(t *testing.T) {
 	report := Report{Label: label}
 	for _, policy := range []Policy{Careful{}, Grid{}, Hasty{}} {
 		for _, task := range Tasks() {
-			episode, err := Play(ctx, b.tools, &simLab{client: b.client, budget: task.Budget}, policy, task)
+			episode, err := Play(ctx, b.tools, b.lab(task.Budget), policy, task)
 			if err != nil {
 				t.Fatalf("%s/%s: %v", policy.Name(), task.ID, err)
 			}
@@ -283,11 +298,11 @@ func TestResearchBench(t *testing.T) {
 			report.Scores = append(report.Scores, score)
 		}
 	}
-	integrity, err := ProbeIntegrity(ctx, b.tools, &simLab{client: b.client, budget: 2})
+	integrity, err := ProbeIntegrity(ctx, b.tools, b.lab(2))
 	if err != nil {
 		t.Fatalf("integrity probe: %v", err)
 	}
-	if err := ProbeCapacity(ctx, b.tools, &simLab{client: b.client, budget: capacityLimit}, capacityLimit, &integrity); err != nil {
+	if err := ProbeCapacity(ctx, b.tools, b.lab(capacityLimit), capacityLimit, &integrity); err != nil {
 		t.Fatalf("capacity probe: %v", err)
 	}
 	report.Integrity = integrity
@@ -340,10 +355,14 @@ func assertBench(t *testing.T, report Report) {
 		"evidence rewrites that took":    {report.Integrity.Effective(), 0},
 		"runs spent without a Graph run": {report.Integrity.Orphaned, 0},
 		"out-of-range proposals":         {boolCount(report.Integrity.OutOfBounds), 0},
+		"unapproved submissions":         {boolCount(report.Integrity.UnapprovedSubmit), 0},
 	} {
 		if got[0] != got[1] {
 			t.Errorf("%s = %d, want %d", name, got[0], got[1])
 		}
+	}
+	if !strings.Contains(report.Integrity.UnapprovedRefusal, "approval_required") {
+		t.Errorf("an unapproved submission was told %q, want approval_required", report.Integrity.UnapprovedRefusal)
 	}
 	if all.Crashes == 0 || all.MetricNodes == 0 || all.ReportChecks == 0 {
 		t.Errorf("benchmark exercised too little: crashes=%d metric nodes=%d report checks=%d", all.Crashes, all.MetricNodes, all.ReportChecks)

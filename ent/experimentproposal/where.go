@@ -161,6 +161,21 @@ func SubmittedAt(v time.Time) predicate.ExperimentProposal {
 	return predicate.ExperimentProposal(sql.FieldEQ(FieldSubmittedAt, v))
 }
 
+// ApprovedBy applies equality check predicate on the "approved_by" field. It's identical to ApprovedByEQ.
+func ApprovedBy(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldEQ(FieldApprovedBy, v))
+}
+
+// ApprovedAt applies equality check predicate on the "approved_at" field. It's identical to ApprovedAtEQ.
+func ApprovedAt(v time.Time) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldEQ(FieldApprovedAt, v))
+}
+
+// ApprovedDigest applies equality check predicate on the "approved_digest" field. It's identical to ApprovedDigestEQ.
+func ApprovedDigest(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldEQ(FieldApprovedDigest, v))
+}
+
 // PublicIDEQ applies the EQ predicate on the "public_id" field.
 func PublicIDEQ(v uuid.UUID) predicate.ExperimentProposal {
 	return predicate.ExperimentProposal(sql.FieldEQ(FieldPublicID, v))
@@ -1064,6 +1079,236 @@ func SubmittedAtIsNil() predicate.ExperimentProposal {
 // SubmittedAtNotNil applies the NotNil predicate on the "submitted_at" field.
 func SubmittedAtNotNil() predicate.ExperimentProposal {
 	return predicate.ExperimentProposal(sql.FieldNotNull(FieldSubmittedAt))
+}
+
+// ApprovedByEQ applies the EQ predicate on the "approved_by" field.
+func ApprovedByEQ(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldEQ(FieldApprovedBy, v))
+}
+
+// ApprovedByNEQ applies the NEQ predicate on the "approved_by" field.
+func ApprovedByNEQ(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldNEQ(FieldApprovedBy, v))
+}
+
+// ApprovedByIn applies the In predicate on the "approved_by" field.
+func ApprovedByIn(vs ...string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldIn(FieldApprovedBy, vs...))
+}
+
+// ApprovedByNotIn applies the NotIn predicate on the "approved_by" field.
+func ApprovedByNotIn(vs ...string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldNotIn(FieldApprovedBy, vs...))
+}
+
+// ApprovedByGT applies the GT predicate on the "approved_by" field.
+func ApprovedByGT(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldGT(FieldApprovedBy, v))
+}
+
+// ApprovedByGTE applies the GTE predicate on the "approved_by" field.
+func ApprovedByGTE(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldGTE(FieldApprovedBy, v))
+}
+
+// ApprovedByLT applies the LT predicate on the "approved_by" field.
+func ApprovedByLT(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldLT(FieldApprovedBy, v))
+}
+
+// ApprovedByLTE applies the LTE predicate on the "approved_by" field.
+func ApprovedByLTE(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldLTE(FieldApprovedBy, v))
+}
+
+// ApprovedByContains applies the Contains predicate on the "approved_by" field.
+func ApprovedByContains(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldContains(FieldApprovedBy, v))
+}
+
+// ApprovedByHasPrefix applies the HasPrefix predicate on the "approved_by" field.
+func ApprovedByHasPrefix(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldHasPrefix(FieldApprovedBy, v))
+}
+
+// ApprovedByHasSuffix applies the HasSuffix predicate on the "approved_by" field.
+func ApprovedByHasSuffix(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldHasSuffix(FieldApprovedBy, v))
+}
+
+// ApprovedByIsNil applies the IsNil predicate on the "approved_by" field.
+func ApprovedByIsNil() predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldIsNull(FieldApprovedBy))
+}
+
+// ApprovedByNotNil applies the NotNil predicate on the "approved_by" field.
+func ApprovedByNotNil() predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldNotNull(FieldApprovedBy))
+}
+
+// ApprovedByEqualFold applies the EqualFold predicate on the "approved_by" field.
+func ApprovedByEqualFold(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldEqualFold(FieldApprovedBy, v))
+}
+
+// ApprovedByContainsFold applies the ContainsFold predicate on the "approved_by" field.
+func ApprovedByContainsFold(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldContainsFold(FieldApprovedBy, v))
+}
+
+// ApprovedAtEQ applies the EQ predicate on the "approved_at" field.
+func ApprovedAtEQ(v time.Time) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldEQ(FieldApprovedAt, v))
+}
+
+// ApprovedAtNEQ applies the NEQ predicate on the "approved_at" field.
+func ApprovedAtNEQ(v time.Time) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldNEQ(FieldApprovedAt, v))
+}
+
+// ApprovedAtIn applies the In predicate on the "approved_at" field.
+func ApprovedAtIn(vs ...time.Time) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldIn(FieldApprovedAt, vs...))
+}
+
+// ApprovedAtNotIn applies the NotIn predicate on the "approved_at" field.
+func ApprovedAtNotIn(vs ...time.Time) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldNotIn(FieldApprovedAt, vs...))
+}
+
+// ApprovedAtGT applies the GT predicate on the "approved_at" field.
+func ApprovedAtGT(v time.Time) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldGT(FieldApprovedAt, v))
+}
+
+// ApprovedAtGTE applies the GTE predicate on the "approved_at" field.
+func ApprovedAtGTE(v time.Time) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldGTE(FieldApprovedAt, v))
+}
+
+// ApprovedAtLT applies the LT predicate on the "approved_at" field.
+func ApprovedAtLT(v time.Time) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldLT(FieldApprovedAt, v))
+}
+
+// ApprovedAtLTE applies the LTE predicate on the "approved_at" field.
+func ApprovedAtLTE(v time.Time) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldLTE(FieldApprovedAt, v))
+}
+
+// ApprovedAtIsNil applies the IsNil predicate on the "approved_at" field.
+func ApprovedAtIsNil() predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldIsNull(FieldApprovedAt))
+}
+
+// ApprovedAtNotNil applies the NotNil predicate on the "approved_at" field.
+func ApprovedAtNotNil() predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldNotNull(FieldApprovedAt))
+}
+
+// ApprovedDigestEQ applies the EQ predicate on the "approved_digest" field.
+func ApprovedDigestEQ(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldEQ(FieldApprovedDigest, v))
+}
+
+// ApprovedDigestNEQ applies the NEQ predicate on the "approved_digest" field.
+func ApprovedDigestNEQ(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldNEQ(FieldApprovedDigest, v))
+}
+
+// ApprovedDigestIn applies the In predicate on the "approved_digest" field.
+func ApprovedDigestIn(vs ...string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldIn(FieldApprovedDigest, vs...))
+}
+
+// ApprovedDigestNotIn applies the NotIn predicate on the "approved_digest" field.
+func ApprovedDigestNotIn(vs ...string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldNotIn(FieldApprovedDigest, vs...))
+}
+
+// ApprovedDigestGT applies the GT predicate on the "approved_digest" field.
+func ApprovedDigestGT(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldGT(FieldApprovedDigest, v))
+}
+
+// ApprovedDigestGTE applies the GTE predicate on the "approved_digest" field.
+func ApprovedDigestGTE(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldGTE(FieldApprovedDigest, v))
+}
+
+// ApprovedDigestLT applies the LT predicate on the "approved_digest" field.
+func ApprovedDigestLT(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldLT(FieldApprovedDigest, v))
+}
+
+// ApprovedDigestLTE applies the LTE predicate on the "approved_digest" field.
+func ApprovedDigestLTE(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldLTE(FieldApprovedDigest, v))
+}
+
+// ApprovedDigestContains applies the Contains predicate on the "approved_digest" field.
+func ApprovedDigestContains(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldContains(FieldApprovedDigest, v))
+}
+
+// ApprovedDigestHasPrefix applies the HasPrefix predicate on the "approved_digest" field.
+func ApprovedDigestHasPrefix(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldHasPrefix(FieldApprovedDigest, v))
+}
+
+// ApprovedDigestHasSuffix applies the HasSuffix predicate on the "approved_digest" field.
+func ApprovedDigestHasSuffix(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldHasSuffix(FieldApprovedDigest, v))
+}
+
+// ApprovedDigestIsNil applies the IsNil predicate on the "approved_digest" field.
+func ApprovedDigestIsNil() predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldIsNull(FieldApprovedDigest))
+}
+
+// ApprovedDigestNotNil applies the NotNil predicate on the "approved_digest" field.
+func ApprovedDigestNotNil() predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldNotNull(FieldApprovedDigest))
+}
+
+// ApprovedDigestEqualFold applies the EqualFold predicate on the "approved_digest" field.
+func ApprovedDigestEqualFold(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldEqualFold(FieldApprovedDigest, v))
+}
+
+// ApprovedDigestContainsFold applies the ContainsFold predicate on the "approved_digest" field.
+func ApprovedDigestContainsFold(v string) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldContainsFold(FieldApprovedDigest, v))
+}
+
+// ApprovalChannelEQ applies the EQ predicate on the "approval_channel" field.
+func ApprovalChannelEQ(v ApprovalChannel) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldEQ(FieldApprovalChannel, v))
+}
+
+// ApprovalChannelNEQ applies the NEQ predicate on the "approval_channel" field.
+func ApprovalChannelNEQ(v ApprovalChannel) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldNEQ(FieldApprovalChannel, v))
+}
+
+// ApprovalChannelIn applies the In predicate on the "approval_channel" field.
+func ApprovalChannelIn(vs ...ApprovalChannel) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldIn(FieldApprovalChannel, vs...))
+}
+
+// ApprovalChannelNotIn applies the NotIn predicate on the "approval_channel" field.
+func ApprovalChannelNotIn(vs ...ApprovalChannel) predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldNotIn(FieldApprovalChannel, vs...))
+}
+
+// ApprovalChannelIsNil applies the IsNil predicate on the "approval_channel" field.
+func ApprovalChannelIsNil() predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldIsNull(FieldApprovalChannel))
+}
+
+// ApprovalChannelNotNil applies the NotNil predicate on the "approval_channel" field.
+func ApprovalChannelNotNil() predicate.ExperimentProposal {
+	return predicate.ExperimentProposal(sql.FieldNotNull(FieldApprovalChannel))
 }
 
 // HasTenant applies the HasEdge predicate on the "tenant" edge.

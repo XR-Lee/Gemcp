@@ -22,7 +22,14 @@
 - Graph 印章把"是否跑完"和"结论"分开；
 - plan-sync 导出加入了假设、数字和结论。
 
-本文其余部分（审批、lease、webhook、工具面、Gemcp-Bench）仍是待办。
+**进展（服务端强制审批）：** WS1 的第 2、3 项已经落地，契约见 [Graph 契约的 Owner approval](graph-contract.md#owner-approval)：
+
+- proposal 上存下 Owner 的批准：`approved_by`、`approved_at`、`approval_channel`，再加上批准时的 digest，并写入审计事件 `experiment.proposal_approved`；
+- 付费后端没有这条记录时，`submit_prepared_experiment` 返回 `approval_required`，不创建 Experiment，也不预留预算。`submit_experiment` 没有 proposal 可以批准，在付费后端直接拒绝；
+- `approval_mode` 目前只有 `agent_relay` 和 `owner_required`，而且比下文的设计更严：付费后端在两种模式下都必须有批准，模式只决定自建节点和 Cloud SSH 要不要；
+- 还没有做：`approval_url`、`lease` 模式、scope 拆分、审批人凭据、按 profile 过滤工具、Bot Token 约束。
+
+所以第 0 节第 1 条和 2.1 节的 S1 描述的是写这份提案时的状态。本文其余部分（lease、webhook、工具面、Gemcp-Bench）仍是待办。
 
 ## 0. 一页结论
 

@@ -94,39 +94,23 @@ func (s *Service) OwnerSubmitPrepared(ctx context.Context, tenantID int, actorID
 	if !input.Confirmed {
 		return SubmitPreparedResult{}, ErrConfirmationRequired
 	}
-	projectID, err := uuid.Parse(strings.TrimSpace(projectPublicID))
-	if err != nil {
-		return SubmitPreparedResult{}, ErrNotFound
-	}
-	projectRecord, err := s.client.Project.Query().Where(
-		project.PublicIDEQ(projectID), project.TenantIDEQ(tenantID),
-	).Only(ctx)
-	if ent.IsNotFound(err) {
-		return SubmitPreparedResult{}, ErrNotFound
-	}
+	approval, err := consoleApproval(actorID)
 	if err != nil {
 		return SubmitPreparedResult{}, err
 	}
-	proposalID, err := uuid.Parse(strings.TrimSpace(proposalPublicID))
-	if err != nil {
-		return SubmitPreparedResult{}, ErrProposalNotFound
-	}
-	record, err := s.client.ExperimentProposal.Query().Where(
-		experimentproposal.PublicIDEQ(proposalID), experimentproposal.ProjectIDEQ(projectRecord.ID),
-	).WithAgentToken().Only(ctx)
-	if ent.IsNotFound(err) {
-		return SubmitPreparedResult{}, ErrProposalNotFound
-	}
+	projectRecord, record, err := s.ownerProposal(ctx, tenantID, projectPublicID, proposalPublicID)
 	if err != nil {
 		return SubmitPreparedResult{}, err
 	}
+	// The principal below is the preparing Agent's, so the run stays attributed
+	// to it. The Owner's authority travels only in approval.
 	principal, err := s.preparedSubmitPrincipal(ctx, tenantID, actorID, projectRecord, record)
 	if err != nil {
 		return SubmitPreparedResult{}, err
 	}
-	result, err := s.SubmitPrepared(ctx, principal, SubmitPreparedInput{
+	result, err := s.submitPrepared(ctx, principal, SubmitPreparedInput{
 		ProposalID: proposalPublicID, ConfirmationDigest: input.ConfirmationDigest,
-	})
+	}, approval)
 	if err != nil {
 		return result, err
 	}
@@ -168,6 +152,36 @@ func (s *Service) ownerSubmitPrincipal(ctx context.Context, tenantID int, projec
 	principal.Scopes = []string{"read", "submit"}
 	principal.UserPublicID = strings.TrimSpace(actorID)
 	return principal, nil
+}
+
+func (s *Service) ownerProposal(ctx context.Context, tenantID int, projectPublicID, proposalPublicID string) (*ent.Project, *ent.ExperimentProposal, error) {
+	projectID, err := uuid.Parse(strings.TrimSpace(projectPublicID))
+	if err != nil {
+		return nil, nil, ErrNotFound
+	}
+	projectRecord, err := s.client.Project.Query().Where(
+		project.PublicIDEQ(projectID), project.TenantIDEQ(tenantID),
+	).Only(ctx)
+	if ent.IsNotFound(err) {
+		return nil, nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	proposalID, err := uuid.Parse(strings.TrimSpace(proposalPublicID))
+	if err != nil {
+		return nil, nil, ErrProposalNotFound
+	}
+	record, err := s.client.ExperimentProposal.Query().Where(
+		experimentproposal.PublicIDEQ(proposalID), experimentproposal.ProjectIDEQ(projectRecord.ID),
+	).WithAgentToken().Only(ctx)
+	if ent.IsNotFound(err) {
+		return nil, nil, ErrProposalNotFound
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return projectRecord, record, nil
 }
 
 func (s *Service) preparedSubmitPrincipal(ctx context.Context, tenantID int, actorID string, projectRecord *ent.Project, record *ent.ExperimentProposal) (agentauth.Principal, error) {

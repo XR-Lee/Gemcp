@@ -26,7 +26,13 @@ import (
 
 var errProposalRaced = errors.New("proposal submission raced with another transaction")
 
+// SubmitPrepared submits a prepared proposal for an Agent. Where Owner approval
+// is required, it succeeds only on a proposal whose approval is already stored.
 func (s *Service) SubmitPrepared(ctx context.Context, principal agentauth.Principal, input SubmitPreparedInput) (SubmitPreparedResult, error) {
+	return s.submitPrepared(ctx, principal, input, nil)
+}
+
+func (s *Service) submitPrepared(ctx context.Context, principal agentauth.Principal, input SubmitPreparedInput, approval *ownerApproval) (SubmitPreparedResult, error) {
 	if !principal.HasScope("submit") {
 		return SubmitPreparedResult{}, ErrForbidden
 	}
@@ -34,9 +40,9 @@ func (s *Service) SubmitPrepared(ctx context.Context, principal agentauth.Princi
 	if err != nil {
 		return SubmitPreparedResult{}, ErrProposalNotFound
 	}
-	digest := strings.ToLower(strings.TrimSpace(input.ConfirmationDigest))
-	if len(digest) != 71 || !strings.HasPrefix(digest, "sha256:") {
-		return SubmitPreparedResult{}, &ValidationError{Message: "confirmation_digest must be the exact sha256 digest returned by prepare_experiment"}
+	digest, err := normalizeConfirmationDigest(input.ConfirmationDigest)
+	if err != nil {
+		return SubmitPreparedResult{}, err
 	}
 	record, err := scopedProposalQuery(s.client.ExperimentProposal.Query(), principal).Where(
 		experimentproposal.PublicIDEQ(proposalID),
@@ -57,18 +63,12 @@ func (s *Service) SubmitPrepared(ctx context.Context, principal agentauth.Princi
 		}
 		return s.bindPreparedGraph(ctx, principal, record.ProjectSnapshot, submitPreparedView(experimentRecord, true))
 	}
-	if !s.now().UTC().Before(record.ExpiresAt) {
-		return SubmitPreparedResult{}, ErrProposalExpired
-	}
-	if !storedProposalEligible(record.Checks) {
-		return SubmitPreparedResult{}, ErrProposalBlocked
-	}
-	resolved, err := s.currentProposal(ctx, principal, record)
+	resolved, err := s.unchangedProposal(ctx, principal, record)
 	if err != nil {
 		return SubmitPreparedResult{}, err
 	}
-	if !hmac.Equal([]byte(proposalDigest(resolved)), []byte(record.ConfirmationDigest)) {
-		return SubmitPreparedResult{}, ErrProposalChanged
+	if err := checkOwnerApproval(resolved.project, resolved.profile, record, approval); err != nil {
+		return SubmitPreparedResult{}, err
 	}
 	resolved.checks = s.proposalChecks(ctx, resolved)
 	if !proposalChecksEligible(resolved.checks) {
@@ -82,7 +82,7 @@ func (s *Service) SubmitPrepared(ctx context.Context, principal agentauth.Princi
 		}
 	}
 	for attempt := 0; attempt < 8; attempt++ {
-		result, err := s.createPreparedExperiment(ctx, principal, record.ID, digest)
+		result, err := s.createPreparedExperiment(ctx, principal, record.ID, digest, approval)
 		if err == nil {
 			return s.bindPreparedGraph(ctx, principal, record.ProjectSnapshot, result)
 		}
@@ -111,6 +111,33 @@ func (s *Service) SubmitPrepared(ctx context.Context, principal agentauth.Princi
 		}
 	}
 	return SubmitPreparedResult{}, fmt.Errorf("prepared experiment submission transaction did not converge")
+}
+
+func normalizeConfirmationDigest(value string) (string, error) {
+	digest := strings.ToLower(strings.TrimSpace(value))
+	if len(digest) != 71 || !strings.HasPrefix(digest, "sha256:") {
+		return "", &ValidationError{Message: "confirmation_digest must be the exact sha256 digest returned by prepare_experiment"}
+	}
+	return digest, nil
+}
+
+// unchangedProposal returns the current inputs of a proposal that has not
+// expired, passed its preflight, and still matches its confirmation digest.
+func (s *Service) unchangedProposal(ctx context.Context, principal agentauth.Principal, record *ent.ExperimentProposal) (proposalResolved, error) {
+	if !s.now().UTC().Before(record.ExpiresAt) {
+		return proposalResolved{}, ErrProposalExpired
+	}
+	if !storedProposalEligible(record.Checks) {
+		return proposalResolved{}, ErrProposalBlocked
+	}
+	resolved, err := s.currentProposal(ctx, principal, record)
+	if err != nil {
+		return proposalResolved{}, err
+	}
+	if !hmac.Equal([]byte(proposalDigest(resolved)), []byte(record.ConfirmationDigest)) {
+		return proposalResolved{}, ErrProposalChanged
+	}
+	return resolved, nil
 }
 
 func (s *Service) currentProposal(ctx context.Context, principal agentauth.Principal, record *ent.ExperimentProposal) (proposalResolved, error) {
@@ -175,7 +202,7 @@ func (s *Service) currentProposal(ctx context.Context, principal agentauth.Princ
 	return resolved, nil
 }
 
-func (s *Service) createPreparedExperiment(ctx context.Context, principal agentauth.Principal, proposalDatabaseID int, digest string) (SubmitPreparedResult, error) {
+func (s *Service) createPreparedExperiment(ctx context.Context, principal agentauth.Principal, proposalDatabaseID int, digest string, approval *ownerApproval) (SubmitPreparedResult, error) {
 	var result SubmitPreparedResult
 	tx, err := s.client.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
 	if err != nil {
@@ -266,6 +293,11 @@ func (s *Service) createPreparedExperiment(ctx context.Context, principal agenta
 	if !hmac.Equal([]byte(proposalDigest(current)), []byte(proposalRecord.ConfirmationDigest)) {
 		return result, ErrProposalChanged
 	}
+	// Checked again here so that no Experiment or reservation can commit
+	// without the approval, whatever happened since the first check.
+	if err := checkOwnerApproval(projectRecord, profileRecord, proposalRecord, approval); err != nil {
+		return result, err
+	}
 	if reservation > projectRecord.MaxExperimentMilli {
 		return result, ErrExperimentCap
 	}
@@ -281,6 +313,14 @@ func (s *Service) createPreparedExperiment(ctx context.Context, principal agenta
 		}
 		if reservation > projectRecord.MonthlyBudgetMilli || committed > projectRecord.MonthlyBudgetMilli-reservation {
 			return result, ErrBudgetExceeded
+		}
+	}
+	// The Owner's confirmation and the Experiment commit together, so a failed
+	// confirmation leaves no approval behind for the Agent to use.
+	if approval != nil && !proposalApproved(proposalRecord) {
+		proposalRecord, err = recordOwnerApproval(ctx, tx, projectRecord, proposalRecord, approval, now)
+		if err != nil {
+			return result, err
 		}
 	}
 	experimentID := uuid.New()
@@ -338,14 +378,19 @@ func (s *Service) createPreparedExperiment(ctx context.Context, principal agenta
 	if updated != 1 {
 		return result, errProposalRaced
 	}
+	submittedMeta := map[string]any{
+		"project_id": projectRecord.PublicID.String(), "backend": profileRecord.Backend,
+		"reserved_cost_milli": reservation, "proposal_id": proposalRecord.PublicID.String(),
+		"confirmation_digest": proposalRecord.ConfirmationDigest, "execution_mode": "argv",
+	}
+	if proposalApproved(proposalRecord) {
+		submittedMeta["approved_by"] = proposalRecord.ApprovedBy
+		submittedMeta["approval_channel"] = approvalChannel(proposalRecord)
+	}
 	if _, err := tx.AuditEvent.Create().
 		SetTenantID(principal.TenantID).SetActorType(actorType).SetActorID(actorID).
 		SetAction("experiment.submitted").SetTargetType("experiment").SetTargetID(experimentID.String()).
-		SetMetadata(map[string]any{
-			"project_id": projectRecord.PublicID.String(), "backend": profileRecord.Backend,
-			"reserved_cost_milli": reservation, "proposal_id": proposalRecord.PublicID.String(),
-			"confirmation_digest": proposalRecord.ConfirmationDigest, "execution_mode": "argv",
-		}).Save(ctx); err != nil {
+		SetMetadata(submittedMeta).Save(ctx); err != nil {
 		return result, err
 	}
 	if _, err := tx.AuditEvent.Create().SetTenantID(principal.TenantID).SetActorType(actorType).SetActorID(actorID).

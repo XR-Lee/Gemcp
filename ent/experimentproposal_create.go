@@ -274,6 +274,62 @@ func (_c *ExperimentProposalCreate) SetNillableSubmittedAt(v *time.Time) *Experi
 	return _c
 }
 
+// SetApprovedBy sets the "approved_by" field.
+func (_c *ExperimentProposalCreate) SetApprovedBy(v string) *ExperimentProposalCreate {
+	_c.mutation.SetApprovedBy(v)
+	return _c
+}
+
+// SetNillableApprovedBy sets the "approved_by" field if the given value is not nil.
+func (_c *ExperimentProposalCreate) SetNillableApprovedBy(v *string) *ExperimentProposalCreate {
+	if v != nil {
+		_c.SetApprovedBy(*v)
+	}
+	return _c
+}
+
+// SetApprovedAt sets the "approved_at" field.
+func (_c *ExperimentProposalCreate) SetApprovedAt(v time.Time) *ExperimentProposalCreate {
+	_c.mutation.SetApprovedAt(v)
+	return _c
+}
+
+// SetNillableApprovedAt sets the "approved_at" field if the given value is not nil.
+func (_c *ExperimentProposalCreate) SetNillableApprovedAt(v *time.Time) *ExperimentProposalCreate {
+	if v != nil {
+		_c.SetApprovedAt(*v)
+	}
+	return _c
+}
+
+// SetApprovedDigest sets the "approved_digest" field.
+func (_c *ExperimentProposalCreate) SetApprovedDigest(v string) *ExperimentProposalCreate {
+	_c.mutation.SetApprovedDigest(v)
+	return _c
+}
+
+// SetNillableApprovedDigest sets the "approved_digest" field if the given value is not nil.
+func (_c *ExperimentProposalCreate) SetNillableApprovedDigest(v *string) *ExperimentProposalCreate {
+	if v != nil {
+		_c.SetApprovedDigest(*v)
+	}
+	return _c
+}
+
+// SetApprovalChannel sets the "approval_channel" field.
+func (_c *ExperimentProposalCreate) SetApprovalChannel(v experimentproposal.ApprovalChannel) *ExperimentProposalCreate {
+	_c.mutation.SetApprovalChannel(v)
+	return _c
+}
+
+// SetNillableApprovalChannel sets the "approval_channel" field if the given value is not nil.
+func (_c *ExperimentProposalCreate) SetNillableApprovalChannel(v *experimentproposal.ApprovalChannel) *ExperimentProposalCreate {
+	if v != nil {
+		_c.SetApprovalChannel(*v)
+	}
+	return _c
+}
+
 // SetTenant sets the "tenant" edge to the Tenant entity.
 func (_c *ExperimentProposalCreate) SetTenant(v *Tenant) *ExperimentProposalCreate {
 	return _c.SetTenantID(v.ID)
@@ -493,6 +549,21 @@ func (_c *ExperimentProposalCreate) check() error {
 	if _, ok := _c.mutation.ExpiresAt(); !ok {
 		return &ValidationError{Name: "expires_at", err: errors.New(`ent: missing required field "ExperimentProposal.expires_at"`)}
 	}
+	if v, ok := _c.mutation.ApprovedBy(); ok {
+		if err := experimentproposal.ApprovedByValidator(v); err != nil {
+			return &ValidationError{Name: "approved_by", err: fmt.Errorf(`ent: validator failed for field "ExperimentProposal.approved_by": %w`, err)}
+		}
+	}
+	if v, ok := _c.mutation.ApprovedDigest(); ok {
+		if err := experimentproposal.ApprovedDigestValidator(v); err != nil {
+			return &ValidationError{Name: "approved_digest", err: fmt.Errorf(`ent: validator failed for field "ExperimentProposal.approved_digest": %w`, err)}
+		}
+	}
+	if v, ok := _c.mutation.ApprovalChannel(); ok {
+		if err := experimentproposal.ApprovalChannelValidator(v); err != nil {
+			return &ValidationError{Name: "approval_channel", err: fmt.Errorf(`ent: validator failed for field "ExperimentProposal.approval_channel": %w`, err)}
+		}
+	}
 	if len(_c.mutation.TenantIDs()) == 0 {
 		return &ValidationError{Name: "tenant", err: errors.New(`ent: missing required edge "ExperimentProposal.tenant"`)}
 	}
@@ -618,6 +689,22 @@ func (_c *ExperimentProposalCreate) createSpec() (*ExperimentProposal, *sqlgraph
 	if value, ok := _c.mutation.SubmittedAt(); ok {
 		_spec.SetField(experimentproposal.FieldSubmittedAt, field.TypeTime, value)
 		_node.SubmittedAt = &value
+	}
+	if value, ok := _c.mutation.ApprovedBy(); ok {
+		_spec.SetField(experimentproposal.FieldApprovedBy, field.TypeString, value)
+		_node.ApprovedBy = value
+	}
+	if value, ok := _c.mutation.ApprovedAt(); ok {
+		_spec.SetField(experimentproposal.FieldApprovedAt, field.TypeTime, value)
+		_node.ApprovedAt = &value
+	}
+	if value, ok := _c.mutation.ApprovedDigest(); ok {
+		_spec.SetField(experimentproposal.FieldApprovedDigest, field.TypeString, value)
+		_node.ApprovedDigest = value
+	}
+	if value, ok := _c.mutation.ApprovalChannel(); ok {
+		_spec.SetField(experimentproposal.FieldApprovalChannel, field.TypeEnum, value)
+		_node.ApprovalChannel = &value
 	}
 	if nodes := _c.mutation.TenantIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

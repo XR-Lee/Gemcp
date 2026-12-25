@@ -202,6 +202,20 @@ func (_c *ProjectCreate) SetNillableTimezone(v *string) *ProjectCreate {
 	return _c
 }
 
+// SetApprovalMode sets the "approval_mode" field.
+func (_c *ProjectCreate) SetApprovalMode(v project.ApprovalMode) *ProjectCreate {
+	_c.mutation.SetApprovalMode(v)
+	return _c
+}
+
+// SetNillableApprovalMode sets the "approval_mode" field if the given value is not nil.
+func (_c *ProjectCreate) SetNillableApprovalMode(v *project.ApprovalMode) *ProjectCreate {
+	if v != nil {
+		_c.SetApprovalMode(*v)
+	}
+	return _c
+}
+
 // SetTenant sets the "tenant" edge to the Tenant entity.
 func (_c *ProjectCreate) SetTenant(v *Tenant) *ProjectCreate {
 	return _c.SetTenantID(v.ID)
@@ -638,6 +652,10 @@ func (_c *ProjectCreate) defaults() {
 		v := project.DefaultTimezone
 		_c.mutation.SetTimezone(v)
 	}
+	if _, ok := _c.mutation.ApprovalMode(); !ok {
+		v := project.DefaultApprovalMode
+		_c.mutation.SetApprovalMode(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -734,6 +752,14 @@ func (_c *ProjectCreate) check() error {
 			return &ValidationError{Name: "timezone", err: fmt.Errorf(`ent: validator failed for field "Project.timezone": %w`, err)}
 		}
 	}
+	if _, ok := _c.mutation.ApprovalMode(); !ok {
+		return &ValidationError{Name: "approval_mode", err: errors.New(`ent: missing required field "Project.approval_mode"`)}
+	}
+	if v, ok := _c.mutation.ApprovalMode(); ok {
+		if err := project.ApprovalModeValidator(v); err != nil {
+			return &ValidationError{Name: "approval_mode", err: fmt.Errorf(`ent: validator failed for field "Project.approval_mode": %w`, err)}
+		}
+	}
 	if len(_c.mutation.TenantIDs()) == 0 {
 		return &ValidationError{Name: "tenant", err: errors.New(`ent: missing required edge "Project.tenant"`)}
 	}
@@ -814,6 +840,10 @@ func (_c *ProjectCreate) createSpec() (*Project, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Timezone(); ok {
 		_spec.SetField(project.FieldTimezone, field.TypeString, value)
 		_node.Timezone = value
+	}
+	if value, ok := _c.mutation.ApprovalMode(); ok {
+		_spec.SetField(project.FieldApprovalMode, field.TypeEnum, value)
+		_node.ApprovalMode = value
 	}
 	if nodes := _c.mutation.TenantIDs(); len(nodes) > 0 {
 		edge := &sqlgraph.EdgeSpec{

@@ -24,6 +24,9 @@ func (Project) Fields() []ent.Field {
 		field.Int("timeout_extension_seconds").NonNegative().Default(3600),
 		field.Int("termination_grace_seconds").NonNegative().Default(60),
 		field.String("timezone").Default("Asia/Shanghai").MaxLen(64),
+		// Paid backends need an Owner approval in either mode. owner_required
+		// extends the same rule to unmetered backends.
+		field.Enum("approval_mode").Values("agent_relay", "owner_required").Default("agent_relay"),
 	}
 }
 

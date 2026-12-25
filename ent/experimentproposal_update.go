@@ -89,6 +89,86 @@ func (_u *ExperimentProposalUpdate) ClearSubmittedAt() *ExperimentProposalUpdate
 	return _u
 }
 
+// SetApprovedBy sets the "approved_by" field.
+func (_u *ExperimentProposalUpdate) SetApprovedBy(v string) *ExperimentProposalUpdate {
+	_u.mutation.SetApprovedBy(v)
+	return _u
+}
+
+// SetNillableApprovedBy sets the "approved_by" field if the given value is not nil.
+func (_u *ExperimentProposalUpdate) SetNillableApprovedBy(v *string) *ExperimentProposalUpdate {
+	if v != nil {
+		_u.SetApprovedBy(*v)
+	}
+	return _u
+}
+
+// ClearApprovedBy clears the value of the "approved_by" field.
+func (_u *ExperimentProposalUpdate) ClearApprovedBy() *ExperimentProposalUpdate {
+	_u.mutation.ClearApprovedBy()
+	return _u
+}
+
+// SetApprovedAt sets the "approved_at" field.
+func (_u *ExperimentProposalUpdate) SetApprovedAt(v time.Time) *ExperimentProposalUpdate {
+	_u.mutation.SetApprovedAt(v)
+	return _u
+}
+
+// SetNillableApprovedAt sets the "approved_at" field if the given value is not nil.
+func (_u *ExperimentProposalUpdate) SetNillableApprovedAt(v *time.Time) *ExperimentProposalUpdate {
+	if v != nil {
+		_u.SetApprovedAt(*v)
+	}
+	return _u
+}
+
+// ClearApprovedAt clears the value of the "approved_at" field.
+func (_u *ExperimentProposalUpdate) ClearApprovedAt() *ExperimentProposalUpdate {
+	_u.mutation.ClearApprovedAt()
+	return _u
+}
+
+// SetApprovedDigest sets the "approved_digest" field.
+func (_u *ExperimentProposalUpdate) SetApprovedDigest(v string) *ExperimentProposalUpdate {
+	_u.mutation.SetApprovedDigest(v)
+	return _u
+}
+
+// SetNillableApprovedDigest sets the "approved_digest" field if the given value is not nil.
+func (_u *ExperimentProposalUpdate) SetNillableApprovedDigest(v *string) *ExperimentProposalUpdate {
+	if v != nil {
+		_u.SetApprovedDigest(*v)
+	}
+	return _u
+}
+
+// ClearApprovedDigest clears the value of the "approved_digest" field.
+func (_u *ExperimentProposalUpdate) ClearApprovedDigest() *ExperimentProposalUpdate {
+	_u.mutation.ClearApprovedDigest()
+	return _u
+}
+
+// SetApprovalChannel sets the "approval_channel" field.
+func (_u *ExperimentProposalUpdate) SetApprovalChannel(v experimentproposal.ApprovalChannel) *ExperimentProposalUpdate {
+	_u.mutation.SetApprovalChannel(v)
+	return _u
+}
+
+// SetNillableApprovalChannel sets the "approval_channel" field if the given value is not nil.
+func (_u *ExperimentProposalUpdate) SetNillableApprovalChannel(v *experimentproposal.ApprovalChannel) *ExperimentProposalUpdate {
+	if v != nil {
+		_u.SetApprovalChannel(*v)
+	}
+	return _u
+}
+
+// ClearApprovalChannel clears the value of the "approval_channel" field.
+func (_u *ExperimentProposalUpdate) ClearApprovalChannel() *ExperimentProposalUpdate {
+	_u.mutation.ClearApprovalChannel()
+	return _u
+}
+
 // SetExperiment sets the "experiment" edge to the Experiment entity.
 func (_u *ExperimentProposalUpdate) SetExperiment(v *Experiment) *ExperimentProposalUpdate {
 	return _u.SetExperimentID(v.ID)
@@ -148,6 +228,21 @@ func (_u *ExperimentProposalUpdate) check() error {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "ExperimentProposal.status": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ApprovedBy(); ok {
+		if err := experimentproposal.ApprovedByValidator(v); err != nil {
+			return &ValidationError{Name: "approved_by", err: fmt.Errorf(`ent: validator failed for field "ExperimentProposal.approved_by": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ApprovedDigest(); ok {
+		if err := experimentproposal.ApprovedDigestValidator(v); err != nil {
+			return &ValidationError{Name: "approved_digest", err: fmt.Errorf(`ent: validator failed for field "ExperimentProposal.approved_digest": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ApprovalChannel(); ok {
+		if err := experimentproposal.ApprovalChannelValidator(v); err != nil {
+			return &ValidationError{Name: "approval_channel", err: fmt.Errorf(`ent: validator failed for field "ExperimentProposal.approval_channel": %w`, err)}
+		}
+	}
 	if _u.mutation.TenantCleared() && len(_u.mutation.TenantIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "ExperimentProposal.tenant"`)
 	}
@@ -186,6 +281,30 @@ func (_u *ExperimentProposalUpdate) sqlSave(ctx context.Context) (_node int, err
 	}
 	if _u.mutation.SubmittedAtCleared() {
 		_spec.ClearField(experimentproposal.FieldSubmittedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ApprovedBy(); ok {
+		_spec.SetField(experimentproposal.FieldApprovedBy, field.TypeString, value)
+	}
+	if _u.mutation.ApprovedByCleared() {
+		_spec.ClearField(experimentproposal.FieldApprovedBy, field.TypeString)
+	}
+	if value, ok := _u.mutation.ApprovedAt(); ok {
+		_spec.SetField(experimentproposal.FieldApprovedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ApprovedAtCleared() {
+		_spec.ClearField(experimentproposal.FieldApprovedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ApprovedDigest(); ok {
+		_spec.SetField(experimentproposal.FieldApprovedDigest, field.TypeString, value)
+	}
+	if _u.mutation.ApprovedDigestCleared() {
+		_spec.ClearField(experimentproposal.FieldApprovedDigest, field.TypeString)
+	}
+	if value, ok := _u.mutation.ApprovalChannel(); ok {
+		_spec.SetField(experimentproposal.FieldApprovalChannel, field.TypeEnum, value)
+	}
+	if _u.mutation.ApprovalChannelCleared() {
+		_spec.ClearField(experimentproposal.FieldApprovalChannel, field.TypeEnum)
 	}
 	if _u.mutation.ExperimentCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -296,6 +415,86 @@ func (_u *ExperimentProposalUpdateOne) ClearSubmittedAt() *ExperimentProposalUpd
 	return _u
 }
 
+// SetApprovedBy sets the "approved_by" field.
+func (_u *ExperimentProposalUpdateOne) SetApprovedBy(v string) *ExperimentProposalUpdateOne {
+	_u.mutation.SetApprovedBy(v)
+	return _u
+}
+
+// SetNillableApprovedBy sets the "approved_by" field if the given value is not nil.
+func (_u *ExperimentProposalUpdateOne) SetNillableApprovedBy(v *string) *ExperimentProposalUpdateOne {
+	if v != nil {
+		_u.SetApprovedBy(*v)
+	}
+	return _u
+}
+
+// ClearApprovedBy clears the value of the "approved_by" field.
+func (_u *ExperimentProposalUpdateOne) ClearApprovedBy() *ExperimentProposalUpdateOne {
+	_u.mutation.ClearApprovedBy()
+	return _u
+}
+
+// SetApprovedAt sets the "approved_at" field.
+func (_u *ExperimentProposalUpdateOne) SetApprovedAt(v time.Time) *ExperimentProposalUpdateOne {
+	_u.mutation.SetApprovedAt(v)
+	return _u
+}
+
+// SetNillableApprovedAt sets the "approved_at" field if the given value is not nil.
+func (_u *ExperimentProposalUpdateOne) SetNillableApprovedAt(v *time.Time) *ExperimentProposalUpdateOne {
+	if v != nil {
+		_u.SetApprovedAt(*v)
+	}
+	return _u
+}
+
+// ClearApprovedAt clears the value of the "approved_at" field.
+func (_u *ExperimentProposalUpdateOne) ClearApprovedAt() *ExperimentProposalUpdateOne {
+	_u.mutation.ClearApprovedAt()
+	return _u
+}
+
+// SetApprovedDigest sets the "approved_digest" field.
+func (_u *ExperimentProposalUpdateOne) SetApprovedDigest(v string) *ExperimentProposalUpdateOne {
+	_u.mutation.SetApprovedDigest(v)
+	return _u
+}
+
+// SetNillableApprovedDigest sets the "approved_digest" field if the given value is not nil.
+func (_u *ExperimentProposalUpdateOne) SetNillableApprovedDigest(v *string) *ExperimentProposalUpdateOne {
+	if v != nil {
+		_u.SetApprovedDigest(*v)
+	}
+	return _u
+}
+
+// ClearApprovedDigest clears the value of the "approved_digest" field.
+func (_u *ExperimentProposalUpdateOne) ClearApprovedDigest() *ExperimentProposalUpdateOne {
+	_u.mutation.ClearApprovedDigest()
+	return _u
+}
+
+// SetApprovalChannel sets the "approval_channel" field.
+func (_u *ExperimentProposalUpdateOne) SetApprovalChannel(v experimentproposal.ApprovalChannel) *ExperimentProposalUpdateOne {
+	_u.mutation.SetApprovalChannel(v)
+	return _u
+}
+
+// SetNillableApprovalChannel sets the "approval_channel" field if the given value is not nil.
+func (_u *ExperimentProposalUpdateOne) SetNillableApprovalChannel(v *experimentproposal.ApprovalChannel) *ExperimentProposalUpdateOne {
+	if v != nil {
+		_u.SetApprovalChannel(*v)
+	}
+	return _u
+}
+
+// ClearApprovalChannel clears the value of the "approval_channel" field.
+func (_u *ExperimentProposalUpdateOne) ClearApprovalChannel() *ExperimentProposalUpdateOne {
+	_u.mutation.ClearApprovalChannel()
+	return _u
+}
+
 // SetExperiment sets the "experiment" edge to the Experiment entity.
 func (_u *ExperimentProposalUpdateOne) SetExperiment(v *Experiment) *ExperimentProposalUpdateOne {
 	return _u.SetExperimentID(v.ID)
@@ -368,6 +567,21 @@ func (_u *ExperimentProposalUpdateOne) check() error {
 			return &ValidationError{Name: "status", err: fmt.Errorf(`ent: validator failed for field "ExperimentProposal.status": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ApprovedBy(); ok {
+		if err := experimentproposal.ApprovedByValidator(v); err != nil {
+			return &ValidationError{Name: "approved_by", err: fmt.Errorf(`ent: validator failed for field "ExperimentProposal.approved_by": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ApprovedDigest(); ok {
+		if err := experimentproposal.ApprovedDigestValidator(v); err != nil {
+			return &ValidationError{Name: "approved_digest", err: fmt.Errorf(`ent: validator failed for field "ExperimentProposal.approved_digest": %w`, err)}
+		}
+	}
+	if v, ok := _u.mutation.ApprovalChannel(); ok {
+		if err := experimentproposal.ApprovalChannelValidator(v); err != nil {
+			return &ValidationError{Name: "approval_channel", err: fmt.Errorf(`ent: validator failed for field "ExperimentProposal.approval_channel": %w`, err)}
+		}
+	}
 	if _u.mutation.TenantCleared() && len(_u.mutation.TenantIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "ExperimentProposal.tenant"`)
 	}
@@ -423,6 +637,30 @@ func (_u *ExperimentProposalUpdateOne) sqlSave(ctx context.Context) (_node *Expe
 	}
 	if _u.mutation.SubmittedAtCleared() {
 		_spec.ClearField(experimentproposal.FieldSubmittedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ApprovedBy(); ok {
+		_spec.SetField(experimentproposal.FieldApprovedBy, field.TypeString, value)
+	}
+	if _u.mutation.ApprovedByCleared() {
+		_spec.ClearField(experimentproposal.FieldApprovedBy, field.TypeString)
+	}
+	if value, ok := _u.mutation.ApprovedAt(); ok {
+		_spec.SetField(experimentproposal.FieldApprovedAt, field.TypeTime, value)
+	}
+	if _u.mutation.ApprovedAtCleared() {
+		_spec.ClearField(experimentproposal.FieldApprovedAt, field.TypeTime)
+	}
+	if value, ok := _u.mutation.ApprovedDigest(); ok {
+		_spec.SetField(experimentproposal.FieldApprovedDigest, field.TypeString, value)
+	}
+	if _u.mutation.ApprovedDigestCleared() {
+		_spec.ClearField(experimentproposal.FieldApprovedDigest, field.TypeString)
+	}
+	if value, ok := _u.mutation.ApprovalChannel(); ok {
+		_spec.SetField(experimentproposal.FieldApprovalChannel, field.TypeEnum, value)
+	}
+	if _u.mutation.ApprovalChannelCleared() {
+		_spec.ClearField(experimentproposal.FieldApprovalChannel, field.TypeEnum)
 	}
 	if _u.mutation.ExperimentCleared() {
 		edge := &sqlgraph.EdgeSpec{

@@ -128,6 +128,7 @@ Rules:
 
 - `label` is required and at most 120 characters.
 - Allowed scopes are `read`, `submit`, `cancel`, `configure`, and `operate_nodes`; at least one is required. `configure` can register repositories in the Token's Project and dataset paths below an already Owner-approved trusted workspace root, but cannot authorize a new host root. `operate_nodes` can register Cloud SSH hosts and rotate their credentials. It is off by default and is not included in `configure`.
+- No scope can approve a paid run. An Agent with `submit` can prepare a paid proposal, but submitting it also needs an [Owner approval](graph-contract.md#owner-approval) from the console.
 - `expires_in_days` must be between 1 and 3650. It defaults to 90 when omitted.
 - Set `never_expires` to `true` and omit `expires_in_days` for a non-expiring credential.
 - A project can have at most 50 unexpired active Tokens.
@@ -207,7 +208,7 @@ Gemcp records `agent_token.revoked` once when status first changes. Owners may l
 3. Send the handshake (or the link alone) only to the intended private Agent session. The setup URL is a bearer capability until completion and works for Pi, Codex, OpenCode, Claude Code, and Grok.
 4. Let the Agent enable Gemcp MCP in the research repository directory; do not copy a Token into chat.
 5. Confirm the enrollment becomes **Completed** and the Agent reports all four checks, then let it reload or restart its MCP client once.
-6. Require the Agent to present the full commit, command, runtime, approved resource, idempotency key, and worst-case reservation before paid work.
+6. Require the Agent to present the full commit, command, runtime, approved resource, and worst-case reservation before paid work, then approve that digest in **Evidence**.
 7. Revoke the issued Token after rotation or any unexpected use and confirm the old client receives 401.
 
 The advanced **Token** action remains available when a client must import a one-time JSON secret without using the setup link. Use the separate credential-free Agent handoff guide after that client is configured.

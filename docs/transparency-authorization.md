@@ -15,7 +15,7 @@ get_next_actions
 prepare_experiment  ── from_node_id + expected metric enter the digest
         │
         ▼
-Owner confirms the exact digest
+Owner approves the exact digest  ── stored; a paid submit is refused without it
         │
         ▼
 submit_prepared_experiment  ── writes the Graph run
@@ -36,13 +36,13 @@ Annotation here is not a comment thread. It is a typed, Owner-visible label on a
 - **Evidence**: the same-Project Experiment bound to the run, plus the metric `close_run` recorded.
 - **Standing**: whether that object may authorize the next spend.
 
-Today most of this is implicit. The Owner sees a next action and a lineage canvas. Later, those fields can be first-class: “Owner confirmed this digest”, “this result supports H1”, “this run is orphaned and cannot be cited”.
+The approval is already a record: an [Owner approval](graph-contract.md#owner-approval) stores the digest, the Owner, and the time on the proposal. Today most of the rest is implicit. The Owner sees a next action and a lineage canvas. Later, the other fields can be first-class too: “this result supports H1”, “this run is orphaned and cannot be cited”.
 
 The point of making them explicit is not prettier history. It is so a later Agent, a collaborator, or Gemcp itself can answer a single question: **is this step authorized, and by which annotated claim?**
 
 ## Authorization as the next legal edge
 
-Current authorization is coarse. A Token has `read` / `submit` / `cancel` / `configure`, and paid work still needs a human digest. That is the right safety floor. It is not a research permission model.
+Current authorization is coarse. A Token has `read` / `submit` / `cancel` / `configure`, and paid work needs a stored Owner approval of its digest. That is the right safety floor. It is not a research permission model.
 
 The intended refinement:
 

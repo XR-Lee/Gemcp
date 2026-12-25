@@ -4,7 +4,7 @@
 
 ## English
 
-Gemcp is an **experiment authorization gate** for AI coding agents: an agent can only *prepare* a run; a human confirms one exact digest before any budget is reserved; the result is written back onto a scientific Graph. Provider tokens and compute stay in your own Lab.
+Gemcp is an **experiment authorization gate** for AI coding agents: an agent can *prepare* a paid run but not start it; the server reserves no budget until an Owner has approved one exact digest; the result is written back onto a scientific Graph. Provider tokens and compute stay in your own Lab.
 
 That sentence sits next to five better-known categories. Gemcp is none of them, and the differences are enforced in the product, not just stated here.
 
@@ -30,7 +30,7 @@ Shared vocabulary lives in [docs/graph-contract.md](docs/graph-contract.md). A o
 
 ## 中文
 
-Gemcp 是给 AI coding agent 用的**实验授权闸机**：agent 只能*准备*一次运行；人确认一条精确 digest 之后才会预留预算；结果按科学 Graph 写回。Provider Token 和算力留在你自己的 Lab 里。
+Gemcp 是给 AI coding agent 用的**实验授权闸机**：agent 可以*准备*一次付费运行，但不能自己启动；Owner 批准一条精确 digest 之后，服务端才会预留预算；结果按科学 Graph 写回。Provider Token 和算力留在你自己的 Lab 里。
 
 这句话旁边站着五个更有名的品类。Gemcp 都不是，而且这些区别是产品强制的，不只是这里写一句。
 

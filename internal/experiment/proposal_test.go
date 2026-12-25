@@ -221,6 +221,7 @@ func TestPreparedExperimentIsZeroCostUntilConfirmedAndServerIdempotent(t *testin
 	if !errors.As(err, &mismatch) || errors.Is(err, ErrProposalChanged) || mismatch.ProposalID != prepared.Proposal.ID || !strings.Contains(err.Error(), "resend the digest returned by prepare_experiment") {
 		t.Fatalf("wrong-digest submit error = %v", err)
 	}
+	approveProposal(t, service, f.principal, prepared.Proposal)
 	first, err := service.SubmitPrepared(ctx, f.principal, input)
 	if err != nil {
 		t.Fatalf("SubmitPrepared() error = %v", err)
@@ -286,6 +287,7 @@ func TestPreparedExperimentRejectsDriftBlockedAndExpiredProposals(t *testing.T) 
 			t.Fatal(err)
 		}
 		service.now = func() time.Time { return base.Add(2*time.Hour - time.Microsecond) }
+		approveProposal(t, service, f.principal, prepared.Proposal)
 		if _, err := service.SubmitPrepared(context.Background(), f.principal, SubmitPreparedInput{ProposalID: prepared.Proposal.ID, ConfirmationDigest: prepared.Proposal.ConfirmationDigest}); err != nil {
 			t.Fatalf("submit before expiry error = %v", err)
 		}
@@ -509,6 +511,7 @@ func TestPrepareRequiresFromNodeWhenStudyExistsAndSubmitBindsRun(t *testing.T) {
 	if err != nil || len(listed.Experiments) != 0 {
 		t.Fatalf("List() before submit = %+v, %v", listed, err)
 	}
+	approveProposal(t, service, f.principal, prepared.Proposal)
 	submitted, err := service.SubmitPrepared(ctx, f.principal, SubmitPreparedInput{ProposalID: prepared.Proposal.ID, ConfirmationDigest: prepared.Proposal.ConfirmationDigest})
 	if err != nil || submitted.RunNodeID == "" {
 		t.Fatalf("SubmitPrepared() = %+v, %v", submitted, err)
@@ -592,6 +595,7 @@ func TestCLIPathHypothesisProposalRunAndHighlight(t *testing.T) {
 	if err != nil || prepared.Proposal == nil {
 		t.Fatalf("Prepare() = %+v, %v", prepared, err)
 	}
+	approveProposal(t, service, f.principal, prepared.Proposal)
 	submitted, err := service.SubmitPrepared(ctx, f.principal, SubmitPreparedInput{ProposalID: prepared.Proposal.ID, ConfirmationDigest: prepared.Proposal.ConfirmationDigest})
 	if err != nil || submitted.RunNodeID == "" {
 		t.Fatalf("SubmitPrepared() = %+v, %v", submitted, err)
@@ -714,6 +718,7 @@ func TestSubmitPreparedRejectsDoomedGraphBindBeforeSpending(t *testing.T) {
 	if err != nil || prepared.Proposal == nil {
 		t.Fatalf("Prepare() = %+v, %v", prepared, err)
 	}
+	approveProposal(t, service, f.principal, prepared.Proposal)
 	// The Study completes between prepare and submit: the bind is doomed, so
 	// the submission must be rejected before any money is committed.
 	if _, err := researchService.AgentUpdate(ctx, f.principal, research.UpdateInput{
@@ -1446,6 +1451,7 @@ func TestPrepareEnforcesStudyCodeRefRouteAndRecordsGitIdentity(t *testing.T) {
 		prepared.Proposal.GitIdentity.CommitSHA != proposalCommit {
 		t.Fatalf("git identity = %+v repo = %+v", prepared.Proposal.GitIdentity, prepared.Proposal.Repository)
 	}
+	approveProposal(t, service, f.principal, prepared.Proposal)
 	submitted, err := service.SubmitPrepared(ctx, f.principal, SubmitPreparedInput{
 		ProposalID: prepared.Proposal.ID, ConfirmationDigest: prepared.Proposal.ConfirmationDigest,
 	})

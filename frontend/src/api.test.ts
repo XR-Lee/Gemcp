@@ -319,6 +319,9 @@ describe('API security headers', () => {
         ok: true, status: 200, json: async () => ({ data: { proposal: { id: 'proposal/id', eligible: true } } }),
       })
       .mockResolvedValueOnce({
+        ok: true, status: 200, json: async () => ({ data: { proposal_id: 'proposal/id', approved_by: 'owner-id' } }),
+      })
+      .mockResolvedValueOnce({
         ok: true, status: 200, json: async () => ({ data: { experiment: { id: 'experiment-id' }, idempotent: false } }),
       })
     vi.stubGlobal('fetch', fetchMock)
@@ -334,6 +337,9 @@ describe('API security headers', () => {
     await api.createEnvironment('project/id', { name: 'torch-train', backend: 'autodl_elastic', image_uuid: 'image-visible1234' })
     await api.removeEnvironment('project/id', 'environment/id')
     await api.prepareProposal('project/id', { argv: ['python', 'tools/smoke.py'], runtime_preset: 'smoke' })
+    await api.approvePreparedProposal('project/id', 'proposal/id', {
+      confirmation_digest: `sha256:${'ab'.repeat(32)}`, confirmed: true,
+    })
     await api.submitPreparedProposal('project/id', 'proposal/id', {
       confirmation_digest: `sha256:${'ab'.repeat(32)}`, confirmed: true,
     })
@@ -345,6 +351,7 @@ describe('API security headers', () => {
       ['/api/v1/projects/project%2Fid/environments', 'POST'],
       ['/api/v1/projects/project%2Fid/environments/environment%2Fid', 'DELETE'],
       ['/api/v1/projects/project%2Fid/experiment-proposals', 'POST'],
+      ['/api/v1/projects/project%2Fid/experiment-proposals/proposal%2Fid/approve', 'POST'],
       ['/api/v1/projects/project%2Fid/experiment-proposals/proposal%2Fid/submit', 'POST'],
     ])
     for (const [, options] of fetchMock.mock.calls) {
@@ -355,6 +362,9 @@ describe('API security headers', () => {
     })
     expect(JSON.parse(String(fetchMock.mock.calls[5][1].body))).toEqual({
       argv: ['python', 'tools/smoke.py'], runtime_preset: 'smoke',
+    })
+    expect(JSON.parse(String(fetchMock.mock.calls[7][1].body))).toEqual({
+      confirmation_digest: `sha256:${'ab'.repeat(32)}`, confirmed: true,
     })
     expect(JSON.parse(String(fetchMock.mock.calls[6][1].body))).toEqual({
       confirmation_digest: `sha256:${'ab'.repeat(32)}`, confirmed: true,

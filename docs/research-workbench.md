@@ -99,7 +99,7 @@ The Graph is the execution contract. External harnesses stay outside Gemcp; MCP 
 - `get_next_actions` (`read`): suggest the next decision or Experiment from the hypothesis, its runs, and its observations.
 - `update_research_workspace` (`submit`): create or update a Study, replace the active plan, or record a Graph node and optional legal edge.
 - `prepare_experiment` (`submit`): when a Study exists, `from_node_id` must be a connected hypothesis or a plan under that Study. Isolated nodes cannot prepare. The origin is bound into the confirmation digest.
-- `submit_prepared_experiment` (`submit`): creates the Experiment and writes the `run` node. Bind failure is an error, not a silent skip.
+- `submit_prepared_experiment` (`submit`): creates the Experiment and writes the `run` node. Bind failure is an error, not a silent skip. On a paid backend it returns `approval_required` until an Owner has approved the digest in the console.
 - `close_run` (`submit`): the only way to write a `result` on that run after the Experiment is terminal. It also writes a highlight observation linked to the originating hypothesis, and a `supports` or `contradicts` edge only when the caller records that verdict for a succeeded, measured run. Monitor with `get_experiment`; do not SSH or infer metrics from logs.
 - `export_research_plan_sync` (`read` dry-run, `submit` to record a receipt): export a docs-only markdown amendment for the Study protocol branch. Never a training run. Gemcp never pushes git.
 - `get_experiment_catalog` (`read`): return registered repository identity plus extracted catalog rows. Never starts a workload.
@@ -109,7 +109,7 @@ A Study may bind a **route**: protocol branch/path (docs-only, e.g. `research-pl
 
 Calling `get_next_actions` before spending is an Agent operating requirement, not a separately persisted server precondition. The server enforces the Graph boundary at the write operations: `prepare_experiment` requires a connected hypothesis or plan `from_node_id`, submission binds the `run`, and `close_run` writes the terminal `result` plus the highlight observation.
 
-`produced` is legal only from `run` to `result`. Advanced `submit_experiment` is rejected when an active Study exists. Experiments that never entered the Graph remain an orphaned badge on Evidence for legacy or bad data; they are not a way to create new work.
+`produced` is legal only from `run` to `result`. Advanced `submit_experiment` is rejected when an active Study exists, and on paid backends. Experiments that never entered the Graph remain an orphaned badge on Evidence for legacy or bad data; they are not a way to create new work.
 
 ## Owner review
 

@@ -25,7 +25,7 @@ import {
   WalletCards,
   X,
 } from '@lucide/vue'
-import { APIError, api, githubDeployKeySettingsURL, githubFineGrainedTokenSettingsURL, type AgentReadiness, type Attempt, type BuildInfo, type DatasetBinding, type DatasetCatalogEntry, type Experiment, type ExperimentCatalog, type OperationsFeed, type PreparedProposal, type Project, type ProjectEnvironment, type ProjectWorkload, type ProposalActivity, type Repository, type RepositoryReadiness, type ResearchPlanSyncExport, type ResearchWorkspace, type RuntimeStatus, type User } from '../api'
+import { APIError, api, githubDeployKeySettingsURL, githubFineGrainedTokenSettingsURL, type AgentReadiness, type ApprovalMode, type Attempt, type BuildInfo, type DatasetBinding, type DatasetCatalogEntry, type Experiment, type ExperimentCatalog, type OperationsFeed, type PreparedProposal, type Project, type ProjectEnvironment, type ProjectWorkload, type ProposalActivity, type Repository, type RepositoryReadiness, type ResearchPlanSyncExport, type ResearchWorkspace, type RuntimeStatus, type User } from '../api'
 import { localizedState, useI18n } from '../i18n'
 import { panelPath, readPanelSelection } from '../panelLocation'
 import { pickDefaultProjectID } from '../projectSelect'
@@ -91,8 +91,9 @@ const repositoryBusy = ref(false)
 const dialogError = ref('')
 const copied = ref('')
 const repositoryForm = reactive({ name: '', sshURL: '', defaultBranch: 'main', httpsToken: '' })
-const policyForm = reactive({ monthlyBudgetCNY: '' })
+const policyForm = reactive({ monthlyBudgetCNY: '', approvalMode: 'agent_relay' as ApprovalMode })
 const policyBusy = ref(false)
+const approvalModeBusy = ref(false)
 const datasetBindings = ref<DatasetBinding[]>([])
 const datasetSources = ref<DatasetCatalogEntry[]>([])
 const datasetForm = reactive({ catalog: '', name: '', backend: 'autodl_elastic' as DatasetBinding['backend'], canonicalRoot: '/root/autodl-fs/datasets/', requiredMarkers: '', sources: '' })
@@ -104,6 +105,7 @@ const environmentBusy = ref(false)
 const confirmationTarget = ref<ProposalActivity | null>(null)
 const confirmationChecked = ref(false)
 const confirmationBusy = ref(false)
+const confirmationAction = ref<'start' | 'approve'>('start')
 const confirmationError = ref('')
 const prepareBusy = ref(false)
 const prepareError = ref('')
@@ -150,6 +152,12 @@ const confirmationDialogOpen = computed({
   set: (open: boolean) => {
     if (!open && !confirmationBusy.value) closeProposalConfirmation()
   },
+})
+// Only the Agent that prepared a proposal can submit it, so approving without
+// starting is no use for a proposal the Owner prepared.
+const canApproveForAgent = computed(() => {
+  const proposal = confirmationTarget.value
+  return Boolean(proposal?.agent_token_prefix && proposal.requires_owner_approval && !proposal.approved_at)
 })
 let liveRefreshInFlight = false
 let projectRefreshGeneration = 0
@@ -490,6 +498,7 @@ function activityFromPrepared(prepared: PreparedProposal): ProposalActivity {
     working_directory: prepared.resource.working_directory,
     install_dependencies: prepared.install_dependencies,
     requirements_file: prepared.requirements_file,
+    requires_owner_approval: prepared.requires_owner_approval,
     created_at: prepared.created_at,
     updated_at: prepared.created_at,
     expires_at: prepared.expires_at,
@@ -575,10 +584,43 @@ function closeProposalConfirmation() {
   confirmationError.value = ''
 }
 
+async function approveProposalForAgent() {
+  const projectID = selectedProjectID.value
+  const proposal = confirmationTarget.value
+  if (!projectID || !proposal || !confirmationChecked.value) return
+  confirmationAction.value = 'approve'
+  confirmationBusy.value = true
+  confirmationError.value = ''
+  try {
+    const approval = await api.approvePreparedProposal(projectID, proposal.id, {
+      confirmation_digest: proposal.confirmation_digest,
+      confirmed: true,
+    })
+    if (operationsFeed.value) {
+      operationsFeed.value = {
+        ...operationsFeed.value,
+        proposals: operationsFeed.value.proposals.map((item) => item.id === proposal.id ? {
+          ...item,
+          approved_by: approval.approved_by,
+          approved_at: approval.approved_at,
+          approval_channel: approval.approval_channel,
+        } : item),
+      }
+    }
+    closeProposalConfirmation()
+  } catch (caught) {
+    if (caught instanceof APIError && caught.status === 401) emit('signedOut')
+    else confirmationError.value = caught instanceof APIError ? caught.message : t('Could not approve this prepared proposal.', '无法批准此准备提案。')
+  } finally {
+    confirmationBusy.value = false
+  }
+}
+
 async function submitProposalConfirmation() {
   const projectID = selectedProjectID.value
   const proposal = confirmationTarget.value
   if (!projectID || !proposal || !confirmationChecked.value) return
+  confirmationAction.value = 'start'
   confirmationBusy.value = true
   confirmationError.value = ''
   try {
@@ -908,9 +950,11 @@ async function copy(value: string, name: string) {
   window.setTimeout(() => (copied.value = ''), 1600)
 }
 
+const savedApprovalMode = computed<ApprovalMode>(() => selectedProject.value?.approval_mode ?? 'agent_relay')
 watch(selectedProject, (project) => {
   if (!project) return
   policyForm.monthlyBudgetCNY = (project.monthly_budget_milli / 1000).toString()
+  policyForm.approvalMode = savedApprovalMode.value
 }, { immediate: true })
 
 async function savePolicy() {
@@ -927,6 +971,20 @@ async function savePolicy() {
     handleError(caught, t('Could not update the Project budget.', '无法更新 Project 预算。'))
   } finally {
     policyBusy.value = false
+  }
+}
+
+async function saveApprovalMode() {
+  if (!selectedProject.value) return
+  approvalModeBusy.value = true
+  error.value = ''
+  try {
+    const updated = await api.updateProject(selectedProject.value.id, { approval_mode: policyForm.approvalMode })
+    projects.value = projects.value.map((project) => project.id === updated.id ? updated : project)
+  } catch (caught) {
+    handleError(caught, t('Could not update the approval rule.', '无法更新批准规则。'))
+  } finally {
+    approvalModeBusy.value = false
   }
 }
 
@@ -1148,6 +1206,18 @@ onUnmounted(() => {
           </div>
           <div class="policy-actions"><button class="primary-button small-button" type="submit" :disabled="policyBusy"><LoaderCircle v-if="policyBusy" :size="16" class="spinning" />{{ t('Save budget', '保存预算') }}</button><p>{{ t('This one Project budget is also the per-run ceiling. Existing runtime configuration is unchanged.', '这一个 Project 预算同时作为单次运行上限；现有运行时配置保持不变。') }}</p></div>
         </form>
+        <form v-if="selectedProject" class="policy-form" @submit.prevent="saveApprovalMode">
+          <div class="section-heading"><div><h2>{{ t('Owner approval', 'Owner 批准') }}</h2><p>{{ t('A paid AutoDL run always needs your approval of its exact digest in this console. Choose whether runs on backends Gemcp does not meter need it too.', '付费 AutoDL 运行始终需要你在此控制台批准其精确摘要。这里选择 Gemcp 不计费的后端是否也需要批准。') }}</p></div></div>
+          <div class="policy-grid">
+            <label><span>{{ t('Self-hosted and Cloud SSH runs', '自托管和 Cloud SSH 运行') }}</span>
+              <select v-model="policyForm.approvalMode">
+                <option value="agent_relay">{{ t('Agent may submit', 'Agent 可自行提交') }}</option>
+                <option value="owner_required">{{ t('Owner must approve', '必须由 Owner 批准') }}</option>
+              </select>
+            </label>
+          </div>
+          <div class="policy-actions"><button class="primary-button small-button" type="submit" :disabled="approvalModeBusy || policyForm.approvalMode === savedApprovalMode"><LoaderCircle v-if="approvalModeBusy" :size="16" class="spinning" />{{ t('Save approval rule', '保存批准规则') }}</button></div>
+        </form>
         <div class="subsection-heading"><div><h2>{{ t('AutoDL dataset bindings', 'AutoDL 数据集绑定') }}</h2><p>{{ t('Register /root/autodl-fs roots and optional HTTPS sources. Agents then prepare_experiment with runtime_preset=provision. Do not use workspace datasets for Public Elastic.', '登记 /root/autodl-fs 根路径和可选 HTTPS 来源。Agent 再用 runtime_preset=provision 准备实验。公有云弹性不要用 workspace dataset。') }}</p></div></div>
         <form class="dialog-form dataset-form" @submit.prevent="registerDatasetBinding">
           <label>{{ t('Catalog', '数据集目录') }}
@@ -1265,7 +1335,11 @@ onUnmounted(() => {
       </div>
       <label class="proposal-confirmation-check"><input v-model="confirmationChecked" type="checkbox" :disabled="confirmationBusy" /><span>{{ t('I confirm this exact proposal and authorize its worst-case CNY reservation.', '我确认此精确提案，并授权其最坏情况 CNY 费用预留。') }}</span></label>
       <div v-if="confirmationError" class="form-error" role="alert">{{ confirmationError }}</div>
-      <button class="primary-button" type="submit" :disabled="confirmationBusy || !confirmationChecked"><LoaderCircle v-if="confirmationBusy" :size="16" class="spinning" /><ShieldCheck v-else :size="16" />{{ t('Confirm and start', '确认并启动') }}</button>
+      <p v-if="canApproveForAgent" class="form-note">{{ t('Approving for the Agent starts nothing: it lets the Agent submit this exact digest until the proposal expires.', '仅批准不会启动任何运行：它允许 Agent 在提案过期前提交当前精确摘要。') }}</p>
+      <div class="proposal-confirmation-actions">
+        <button v-if="canApproveForAgent" class="secondary-button" type="button" :disabled="confirmationBusy || !confirmationChecked" @click="approveProposalForAgent"><LoaderCircle v-if="confirmationBusy && confirmationAction === 'approve'" :size="16" class="spinning" /><Bot v-else :size="16" />{{ t('Approve for the Agent', '仅批准，由 Agent 提交') }}</button>
+        <button class="primary-button" type="submit" :disabled="confirmationBusy || !confirmationChecked"><LoaderCircle v-if="confirmationBusy && confirmationAction === 'start'" :size="16" class="spinning" /><ShieldCheck v-else :size="16" />{{ t('Confirm and start', '确认并启动') }}</button>
+      </div>
     </form>
   </WorkbenchDialog>
 

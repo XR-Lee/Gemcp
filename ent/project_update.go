@@ -240,6 +240,20 @@ func (_u *ProjectUpdate) SetNillableTimezone(v *string) *ProjectUpdate {
 	return _u
 }
 
+// SetApprovalMode sets the "approval_mode" field.
+func (_u *ProjectUpdate) SetApprovalMode(v project.ApprovalMode) *ProjectUpdate {
+	_u.mutation.SetApprovalMode(v)
+	return _u
+}
+
+// SetNillableApprovalMode sets the "approval_mode" field if the given value is not nil.
+func (_u *ProjectUpdate) SetNillableApprovalMode(v *project.ApprovalMode) *ProjectUpdate {
+	if v != nil {
+		_u.SetApprovalMode(*v)
+	}
+	return _u
+}
+
 // AddEnvironmentIDs adds the "environments" edge to the Environment entity by IDs.
 func (_u *ProjectUpdate) AddEnvironmentIDs(ids ...int) *ProjectUpdate {
 	_u.mutation.AddEnvironmentIDs(ids...)
@@ -1197,6 +1211,11 @@ func (_u *ProjectUpdate) check() error {
 			return &ValidationError{Name: "timezone", err: fmt.Errorf(`ent: validator failed for field "Project.timezone": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ApprovalMode(); ok {
+		if err := project.ApprovalModeValidator(v); err != nil {
+			return &ValidationError{Name: "approval_mode", err: fmt.Errorf(`ent: validator failed for field "Project.approval_mode": %w`, err)}
+		}
+	}
 	if _u.mutation.TenantCleared() && len(_u.mutation.TenantIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Project.tenant"`)
 	}
@@ -1265,6 +1284,9 @@ func (_u *ProjectUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.Timezone(); ok {
 		_spec.SetField(project.FieldTimezone, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ApprovalMode(); ok {
+		_spec.SetField(project.FieldApprovalMode, field.TypeEnum, value)
 	}
 	if _u.mutation.EnvironmentsCleared() {
 		edge := &sqlgraph.EdgeSpec{
@@ -2554,6 +2576,20 @@ func (_u *ProjectUpdateOne) SetNillableTimezone(v *string) *ProjectUpdateOne {
 	return _u
 }
 
+// SetApprovalMode sets the "approval_mode" field.
+func (_u *ProjectUpdateOne) SetApprovalMode(v project.ApprovalMode) *ProjectUpdateOne {
+	_u.mutation.SetApprovalMode(v)
+	return _u
+}
+
+// SetNillableApprovalMode sets the "approval_mode" field if the given value is not nil.
+func (_u *ProjectUpdateOne) SetNillableApprovalMode(v *project.ApprovalMode) *ProjectUpdateOne {
+	if v != nil {
+		_u.SetApprovalMode(*v)
+	}
+	return _u
+}
+
 // AddEnvironmentIDs adds the "environments" edge to the Environment entity by IDs.
 func (_u *ProjectUpdateOne) AddEnvironmentIDs(ids ...int) *ProjectUpdateOne {
 	_u.mutation.AddEnvironmentIDs(ids...)
@@ -3524,6 +3560,11 @@ func (_u *ProjectUpdateOne) check() error {
 			return &ValidationError{Name: "timezone", err: fmt.Errorf(`ent: validator failed for field "Project.timezone": %w`, err)}
 		}
 	}
+	if v, ok := _u.mutation.ApprovalMode(); ok {
+		if err := project.ApprovalModeValidator(v); err != nil {
+			return &ValidationError{Name: "approval_mode", err: fmt.Errorf(`ent: validator failed for field "Project.approval_mode": %w`, err)}
+		}
+	}
 	if _u.mutation.TenantCleared() && len(_u.mutation.TenantIDs()) > 0 {
 		return errors.New(`ent: clearing a required unique edge "Project.tenant"`)
 	}
@@ -3609,6 +3650,9 @@ func (_u *ProjectUpdateOne) sqlSave(ctx context.Context) (_node *Project, err er
 	}
 	if value, ok := _u.mutation.Timezone(); ok {
 		_spec.SetField(project.FieldTimezone, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ApprovalMode(); ok {
+		_spec.SetField(project.FieldApprovalMode, field.TypeEnum, value)
 	}
 	if _u.mutation.EnvironmentsCleared() {
 		edge := &sqlgraph.EdgeSpec{

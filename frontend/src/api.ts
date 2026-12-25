@@ -13,6 +13,10 @@ export type User = {
   role: string
 }
 
+// Paid backends always need an Owner approval. The mode decides whether the
+// backends Gemcp does not meter need one too.
+export type ApprovalMode = 'agent_relay' | 'owner_required'
+
 export type Project = {
   id: string
   name: string
@@ -25,6 +29,7 @@ export type Project = {
   timeout_extension_seconds: number
   termination_grace_seconds: number
   timezone: string
+  approval_mode?: ApprovalMode
   created_at?: string
   updated_at?: string
 }
@@ -447,8 +452,21 @@ export type ProposalActivity = {
   install_dependencies?: boolean
   requirements_file?: string
   experiment_id?: string
+  requires_owner_approval: boolean
+  approved_by?: string
+  approved_at?: string
+  approval_channel?: string
   created_at: string
   updated_at: string
+  expires_at: string
+}
+
+export type ProposalApproval = {
+  proposal_id: string
+  confirmation_digest: string
+  approved_by: string
+  approved_at: string
+  approval_channel: string
   expires_at: string
 }
 
@@ -472,6 +490,7 @@ export type PreparedProposal = {
   project_id: string
   eligible: boolean
   requires_confirmation: boolean
+  requires_owner_approval: boolean
   repository: {
     id: string
     name: string
@@ -1407,6 +1426,7 @@ export const api = {
     max_runtime_seconds?: number
     timeout_extension_seconds?: number
     termination_grace_seconds?: number
+    approval_mode?: ApprovalMode
   }) => request<Project>(`/api/v1/projects/${encodeURIComponent(projectID)}`, {
     method: 'PATCH', body: JSON.stringify(payload),
   }),
@@ -1438,6 +1458,11 @@ export const api = {
     request<PrepareProposalResult>(`/api/v1/projects/${encodeURIComponent(projectID)}/experiment-proposals`, {
       method: 'POST', body: JSON.stringify(payload),
     }),
+  approvePreparedProposal: (projectID: string, proposalID: string, payload: { confirmation_digest: string; confirmed: boolean }) =>
+    request<ProposalApproval>(
+      `/api/v1/projects/${encodeURIComponent(projectID)}/experiment-proposals/${encodeURIComponent(proposalID)}/approve`,
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
   submitPreparedProposal: (projectID: string, proposalID: string, payload: { confirmation_digest: string; confirmed: boolean }) =>
     request<{ experiment: Experiment; run_node_id?: string; idempotent: boolean }>(
       `/api/v1/projects/${encodeURIComponent(projectID)}/experiment-proposals/${encodeURIComponent(proposalID)}/submit`,

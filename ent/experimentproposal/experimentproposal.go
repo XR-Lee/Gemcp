@@ -74,6 +74,14 @@ const (
 	FieldExpiresAt = "expires_at"
 	// FieldSubmittedAt holds the string denoting the submitted_at field in the database.
 	FieldSubmittedAt = "submitted_at"
+	// FieldApprovedBy holds the string denoting the approved_by field in the database.
+	FieldApprovedBy = "approved_by"
+	// FieldApprovedAt holds the string denoting the approved_at field in the database.
+	FieldApprovedAt = "approved_at"
+	// FieldApprovedDigest holds the string denoting the approved_digest field in the database.
+	FieldApprovedDigest = "approved_digest"
+	// FieldApprovalChannel holds the string denoting the approval_channel field in the database.
+	FieldApprovalChannel = "approval_channel"
 	// EdgeTenant holds the string denoting the tenant edge name in mutations.
 	EdgeTenant = "tenant"
 	// EdgeProject holds the string denoting the project edge name in mutations.
@@ -173,6 +181,10 @@ var Columns = []string{
 	FieldConfirmationDigest,
 	FieldExpiresAt,
 	FieldSubmittedAt,
+	FieldApprovedBy,
+	FieldApprovedAt,
+	FieldApprovedDigest,
+	FieldApprovalChannel,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -212,6 +224,10 @@ var (
 	ReservedCostMilliValidator func(int64) error
 	// ConfirmationDigestValidator is a validator for the "confirmation_digest" field. It is called by the builders before save.
 	ConfirmationDigestValidator func(string) error
+	// ApprovedByValidator is a validator for the "approved_by" field. It is called by the builders before save.
+	ApprovedByValidator func(string) error
+	// ApprovedDigestValidator is a validator for the "approved_digest" field. It is called by the builders before save.
+	ApprovedDigestValidator func(string) error
 )
 
 // Status defines the type for the "status" enum field.
@@ -259,6 +275,28 @@ func ExecutionModeValidator(em ExecutionMode) error {
 		return nil
 	default:
 		return fmt.Errorf("experimentproposal: invalid enum value for execution_mode field: %q", em)
+	}
+}
+
+// ApprovalChannel defines the type for the "approval_channel" enum field.
+type ApprovalChannel string
+
+// ApprovalChannel values.
+const (
+	ApprovalChannelConsole ApprovalChannel = "console"
+)
+
+func (ac ApprovalChannel) String() string {
+	return string(ac)
+}
+
+// ApprovalChannelValidator is a validator for the "approval_channel" field enum values. It is called by the builders before save.
+func ApprovalChannelValidator(ac ApprovalChannel) error {
+	switch ac {
+	case ApprovalChannelConsole:
+		return nil
+	default:
+		return fmt.Errorf("experimentproposal: invalid enum value for approval_channel field: %q", ac)
 	}
 }
 
@@ -383,6 +421,26 @@ func ByExpiresAt(opts ...sql.OrderTermOption) OrderOption {
 // BySubmittedAt orders the results by the submitted_at field.
 func BySubmittedAt(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldSubmittedAt, opts...).ToFunc()
+}
+
+// ByApprovedBy orders the results by the approved_by field.
+func ByApprovedBy(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldApprovedBy, opts...).ToFunc()
+}
+
+// ByApprovedAt orders the results by the approved_at field.
+func ByApprovedAt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldApprovedAt, opts...).ToFunc()
+}
+
+// ByApprovedDigest orders the results by the approved_digest field.
+func ByApprovedDigest(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldApprovedDigest, opts...).ToFunc()
+}
+
+// ByApprovalChannel orders the results by the approval_channel field.
+func ByApprovalChannel(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldApprovalChannel, opts...).ToFunc()
 }
 
 // ByTenantField orders the results by tenant field.

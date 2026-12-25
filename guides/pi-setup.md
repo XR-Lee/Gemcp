@@ -129,8 +129,9 @@ Setup and read-only verification do not create paid resources. For normal work:
 - inspect the intended repository entry point and call `prepare_experiment` with an ordered argv;
 - let Gemcp resolve repository defaults, the full commit SHA, resources, checks, cost, and idempotency;
 - show the exact immutable proposal and wait for explicit human approval of its digest;
+- when the proposal has `requires_owner_approval` (every paid backend), ask an Owner to approve that digest in the Gemcp console; a chat reply is not enough, and the submit returns `approval_required` until they do;
 - call `submit_prepared_experiment` only with that proposal ID and digest.
 
-`submit_experiment` remains an Advanced shell-command compatibility path. It still requires `get_project_options`, `get_project_cost`, a full pushed commit SHA, an exact command, a caller-managed idempotency key, and separate human approval.
+`submit_experiment` remains an Advanced shell-command compatibility path. It still requires `get_project_options`, `get_project_cost`, a full pushed commit SHA, an exact command, a caller-managed idempotency key, and separate human approval. Paid backends always refuse it.
 
 After submission, record the Experiment ID and monitor it to a terminal state. Never create a replacement proposal merely because a response was delayed.

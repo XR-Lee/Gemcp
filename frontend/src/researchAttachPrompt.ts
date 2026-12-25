@@ -1,5 +1,6 @@
 import type { Experiment, Project, Repository, ResearchWorkspace } from './api'
 import type { Locale } from './i18n'
+import { ownerApprovalRule } from './ownerApprovalRule'
 
 export type ResearchAttachPromptInput = {
   locale: Locale
@@ -223,8 +224,8 @@ export function buildResearchAttachPrompt(input: ResearchAttachPromptInput) {
     '5. 挂已有 Gemcp Experiment：调用 `update_research_workspace`，`kind=run`，带上该 `experiment_id`、hypothesis 或 plan 的 `from_node_id`，以及 `relation=leads_to`。Experiment 终态后，只能用 `close_run` 写 result。',
   )
   add(
-    '6. New spend uses `prepare_experiment` with `from_node_id` on a hypothesis or plan node, and only after the historical map is in place. The Project budget is a limit, not approval. Show the Owner the immutable proposal and exact confirmation digest, then wait for explicit confirmation of that digest before calling `submit_prepared_experiment`; report the submitted run in Evidence.',
-    '6. 新的花钱走 `prepare_experiment`，`from_node_id` 必须是 hypothesis 或 plan，而且要等历史谱系先上图。Project 预算只是上限，不是批准。向 Owner 原样展示不可变提案和精确 confirmation digest，并等待 Owner 明确确认该 digest 后才能调用 `submit_prepared_experiment`；提交后在 Evidence 中报告运行。',
+    '6. New spend uses `prepare_experiment` with `from_node_id` on a hypothesis or plan node, and only after the historical map is in place. The Project budget is a limit, not approval. Show the Owner the immutable proposal and exact confirmation digest, then wait for explicit confirmation of that digest before calling `submit_prepared_experiment`; report the submitted run in Evidence. ' + ownerApprovalRule('en'),
+    '6. 新的花钱走 `prepare_experiment`，`from_node_id` 必须是 hypothesis 或 plan，而且要等历史谱系先上图。Project 预算只是上限，不是批准。向 Owner 原样展示不可变提案和精确 confirmation digest，并等待 Owner 明确确认该 digest 后才能调用 `submit_prepared_experiment`；提交后在 Evidence 中报告运行。' + ownerApprovalRule('zh'),
   )
   add(
     '7. Do not free-write a result node. Do not invent metrics. Do not use `submit_experiment` for this attach path.',

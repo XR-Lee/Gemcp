@@ -10,10 +10,7 @@ import (
 func TestListArtifactsIncludesManifestAndBoundedReads(t *testing.T) {
 	f := newFixture(t, 100000, 20000)
 	ctx := context.Background()
-	submitted, err := f.service.Submit(ctx, f.principal, validSubmit(f, "request-artifact-read"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	submitted := submitPaid(t, f)
 	record, err := f.client.Experiment.Query().Only(ctx)
 	if err != nil {
 		t.Fatal(err)

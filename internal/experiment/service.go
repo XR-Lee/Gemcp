@@ -150,7 +150,13 @@ type resolvedOptions struct {
 	repositoryID      int
 	environmentID     int
 	resourceProfileID int
+	backend           resourceprofile.Backend
 }
+
+// errSubmitNeedsProposal refuses submit_experiment for work that needs an Owner
+// approval. That path has no proposal, so there is nothing an Owner could have
+// approved.
+var errSubmitNeedsProposal = &ValidationError{Message: "approval_required: submit_experiment cannot start work that needs Owner approval; call prepare_experiment, have an Owner approve its confirmation digest in the Gemcp console, then call submit_prepared_experiment"}
 
 func (s *Service) Submit(ctx context.Context, principal agentauth.Principal, input SubmitInput) (SubmitResult, error) {
 	var result SubmitResult
@@ -185,6 +191,13 @@ func (s *Service) Submit(ctx context.Context, principal agentauth.Principal, inp
 	options, err := s.resolveOptions(ctx, principal.ProjectID, normalized)
 	if err != nil {
 		return result, err
+	}
+	projectRecord, err := s.client.Project.Get(ctx, principal.ProjectID)
+	if err != nil {
+		return result, err
+	}
+	if ownerApprovalRequired(projectRecord, options.backend) {
+		return result, errSubmitNeedsProposal
 	}
 	if s.verifier == nil {
 		return result, fmt.Errorf("%w: verifier is unavailable", ErrCommitVerification)
@@ -256,6 +269,9 @@ func (s *Service) createSubmission(ctx context.Context, principal agentauth.Prin
 	if string(environmentRecord.Backend) != string(profileRecord.Backend) {
 		return result, &ValidationError{Message: "environment and resource profile must use the same backend"}
 	}
+	if ownerApprovalRequired(projectRecord, profileRecord.Backend) {
+		return result, errSubmitNeedsProposal
+	}
 	runtimeSeconds := input.MaxRuntimeSeconds
 	if runtimeSeconds == 0 {
 		runtimeSeconds = projectRecord.MaxRuntimeSeconds
@@ -263,6 +279,8 @@ func (s *Service) createSubmission(ctx context.Context, principal agentauth.Prin
 	if runtimeSeconds <= 0 || runtimeSeconds > projectRecord.MaxRuntimeSeconds {
 		return result, &ValidationError{Message: fmt.Sprintf("max_runtime_seconds must be between 1 and %d", projectRecord.MaxRuntimeSeconds)}
 	}
+	// The approval check above already refuses metered backends. Their cap and
+	// budget checks stay so that neither guard depends on the other.
 	selfHosted := unmeteredBackend(profileRecord.Backend)
 	reservation := int64(0)
 	if !selfHosted {
@@ -407,6 +425,7 @@ func (s *Service) resolveOptions(ctx context.Context, projectID int, input norma
 		return options, optionError(err)
 	}
 	options.resourceProfileID = profileRecord.ID
+	options.backend = profileRecord.Backend
 	return options, nil
 }
 

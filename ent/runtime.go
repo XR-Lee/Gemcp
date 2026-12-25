@@ -1011,6 +1011,14 @@ func init() {
 			return nil
 		}
 	}()
+	// experimentproposalDescApprovedBy is the schema descriptor for approved_by field.
+	experimentproposalDescApprovedBy := experimentproposalFields[26].Descriptor()
+	// experimentproposal.ApprovedByValidator is a validator for the "approved_by" field. It is called by the builders before save.
+	experimentproposal.ApprovedByValidator = experimentproposalDescApprovedBy.Validators[0].(func(string) error)
+	// experimentproposalDescApprovedDigest is the schema descriptor for approved_digest field.
+	experimentproposalDescApprovedDigest := experimentproposalFields[28].Descriptor()
+	// experimentproposal.ApprovedDigestValidator is a validator for the "approved_digest" field. It is called by the builders before save.
+	experimentproposal.ApprovedDigestValidator = experimentproposalDescApprovedDigest.Validators[0].(func(string) error)
 	idempotencyrecordMixin := schema.IdempotencyRecord{}.Mixin()
 	idempotencyrecordMixinFields0 := idempotencyrecordMixin[0].Fields()
 	_ = idempotencyrecordMixinFields0

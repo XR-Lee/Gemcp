@@ -19,6 +19,7 @@ describe('agentNodeHandshakePrompt', () => {
     expect(prompt).toContain('get_experiment')
     expect(prompt).toContain('等待 Owner 对这个 digest 明确确认')
     expect(prompt).toContain('确认前绝不能调用 submit_prepared_experiment')
+    expect(prompt).toContain('Owner 必须在 Gemcp 控制台批准这个 digest')
     expect(prompt).not.toContain('无需逐次 Owner 确认')
     expect(prompt).not.toContain('自己发明 Token')
     expect(prompt).not.toContain('BEGIN OPENSSH')
@@ -64,6 +65,7 @@ describe('agentNodeHandshakePrompt', () => {
     expect(prompt).toContain('prepare_experiment')
     expect(prompt).toContain('wait for the Owner to explicitly confirm that digest')
     expect(prompt).toContain('Never call submit_prepared_experiment before that confirmation')
+    expect(prompt).toContain('the Owner must approve that digest in the Gemcp console')
     expect(prompt).not.toContain('no per-run Owner approval is required')
   })
 

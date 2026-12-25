@@ -44,6 +44,8 @@ const (
 	FieldTerminationGraceSeconds = "termination_grace_seconds"
 	// FieldTimezone holds the string denoting the timezone field in the database.
 	FieldTimezone = "timezone"
+	// FieldApprovalMode holds the string denoting the approval_mode field in the database.
+	FieldApprovalMode = "approval_mode"
 	// EdgeTenant holds the string denoting the tenant edge name in mutations.
 	EdgeTenant = "tenant"
 	// EdgeEnvironments holds the string denoting the environments edge name in mutations.
@@ -290,6 +292,7 @@ var Columns = []string{
 	FieldTimeoutExtensionSeconds,
 	FieldTerminationGraceSeconds,
 	FieldTimezone,
+	FieldApprovalMode,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -365,6 +368,32 @@ func StatusValidator(s Status) error {
 		return nil
 	default:
 		return fmt.Errorf("project: invalid enum value for status field: %q", s)
+	}
+}
+
+// ApprovalMode defines the type for the "approval_mode" enum field.
+type ApprovalMode string
+
+// ApprovalModeAgentRelay is the default value of the ApprovalMode enum.
+const DefaultApprovalMode = ApprovalModeAgentRelay
+
+// ApprovalMode values.
+const (
+	ApprovalModeAgentRelay    ApprovalMode = "agent_relay"
+	ApprovalModeOwnerRequired ApprovalMode = "owner_required"
+)
+
+func (am ApprovalMode) String() string {
+	return string(am)
+}
+
+// ApprovalModeValidator is a validator for the "approval_mode" field enum values. It is called by the builders before save.
+func ApprovalModeValidator(am ApprovalMode) error {
+	switch am {
+	case ApprovalModeAgentRelay, ApprovalModeOwnerRequired:
+		return nil
+	default:
+		return fmt.Errorf("project: invalid enum value for approval_mode field: %q", am)
 	}
 }
 
@@ -444,6 +473,11 @@ func ByTerminationGraceSeconds(opts ...sql.OrderTermOption) OrderOption {
 // ByTimezone orders the results by the timezone field.
 func ByTimezone(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldTimezone, opts...).ToFunc()
+}
+
+// ByApprovalMode orders the results by the approval_mode field.
+func ByApprovalMode(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldApprovalMode, opts...).ToFunc()
 }
 
 // ByTenantField orders the results by tenant field.

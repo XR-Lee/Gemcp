@@ -233,3 +233,30 @@ func TestPreparedExperimentSchemaIsCredentialFreeAndExecutionMigrationIsAdditive
 		t.Fatal("experiments argv must be nullable so historical shell rows migrate without a JSON database default")
 	}
 }
+
+func TestOwnerApprovalMigrationKeepsExistingRowsReadable(t *testing.T) {
+	proposalColumns := map[string]*schema.Column{}
+	for _, column := range entmigrate.ExperimentProposalsColumns {
+		proposalColumns[column.Name] = column
+	}
+	for _, name := range []string{"approved_by", "approved_at", "approved_digest", "approval_channel"} {
+		column := proposalColumns[name]
+		if column == nil {
+			t.Fatalf("experiment_proposals column %s is missing", name)
+		}
+		// A default here would mark proposals prepared before the upgrade as approved.
+		if !column.Nullable || column.Default != nil {
+			t.Fatalf("experiment_proposals column %s must be nullable without a default", name)
+		}
+	}
+	for _, column := range entmigrate.ProjectsColumns {
+		if column.Name != "approval_mode" {
+			continue
+		}
+		if column.Nullable || column.Default == nil {
+			t.Fatal("projects approval_mode must have a non-null migration default")
+		}
+		return
+	}
+	t.Fatal("projects column approval_mode is missing")
+}

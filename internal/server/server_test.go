@@ -195,6 +195,28 @@ func TestDiagnosticEndpointsRequireOwnerSession(t *testing.T) {
 	}
 }
 
+// Approving and confirming a proposal are Owner session routes. The bearer
+// credential that authenticates an Agent on /mcp must not open them.
+func TestProposalApprovalEndpointsRequireOwnerSession(t *testing.T) {
+	for _, path := range []string{
+		"/api/v1/projects/project-id/experiment-proposals",
+		"/api/v1/projects/project-id/experiment-proposals/proposal-id/approve",
+		"/api/v1/projects/project-id/experiment-proposals/proposal-id/submit",
+	} {
+		for _, authorization := range []string{"", "Bearer an-agent-token"} {
+			request := httptest.NewRequest(http.MethodPost, path, nil)
+			if authorization != "" {
+				request.Header.Set("Authorization", authorization)
+			}
+			response := httptest.NewRecorder()
+			testServer(fakeDatabase{}).ServeHTTP(response, request)
+			if response.Code != http.StatusUnauthorized || !containsAll(response.Body.String(), "UNAUTHENTICATED") {
+				t.Fatalf("POST %s authorization=%q status=%d body=%s", path, authorization, response.Code, response.Body.String())
+			}
+		}
+	}
+}
+
 func containsAll(value string, parts ...string) bool {
 	for _, part := range parts {
 		found := false

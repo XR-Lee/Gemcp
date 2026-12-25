@@ -156,3 +156,5 @@ POST /api/v1/auth/logout
 ```
 
 Production uses Secure cookies behind Cloudflare Tunnel. Set `GEMCP_SECURE_COOKIES=false` only for local HTTP development.
+
+With `GEMCP_ENV=development`, `GEMCP_DEV_SKIP_PASSWORD` defaults to `true` and login accepts the Owner email without a password. It is ignored when `GEMCP_PUBLIC_URL` is HTTPS: that instance can run paid work, and an Owner login is what [approves](graph-contract.md#owner-approval) it. If a Project on a local HTTP instance uses `owner_required`, set `GEMCP_DEV_SKIP_PASSWORD=false`. Otherwise an Agent that knows the Owner's email can log in and approve its own run.
