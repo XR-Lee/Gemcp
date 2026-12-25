@@ -2,8 +2,10 @@
 .pi
 .phase0
 autodl_token*
-.env
-.env.*
+# Unlike .gitignore, a pattern without **/ matches only at the context root.
+**/.env
+**/.env.*
+!.env.example
 bin
 coverage
 data
