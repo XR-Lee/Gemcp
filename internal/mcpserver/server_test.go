@@ -94,6 +94,12 @@ func TestStreamableHTTPToolsWithAgentToken(t *testing.T) {
 		SetProjectID(project.ID).SetName("default").SetRegion("west").SetGpuNames([]string{"RTX 4090"}).SetGpuNum(1).
 		SetCudaFrom(118).SetCudaTo(128).SetCPUFrom(1).SetCPUTo(128).SetMemoryFromGB(1).SetMemoryToGB(512).
 		SetPriceFromMilli(10).SetPriceToMilli(3000).SetIsDefault(true).Save(ctx)
+	selfHostedEnvironment, _ := client.Environment.Create().SetProjectID(project.ID).SetBackend("self_hosted").
+		SetName("self-hosted").SetImageUUID("registry.example/train@sha256:" + strings.Repeat("a", 64)).Save(ctx)
+	selfHostedProfile, _ := client.ResourceProfile.Create().
+		SetProjectID(project.ID).SetName("self-hosted").SetBackend("self_hosted").SetRegion("self_hosted").
+		SetGpuNames([]string{"RTX 3090"}).SetGpuNum(1).SetCudaFrom(118).SetCudaTo(128).SetCPUFrom(1).SetCPUTo(16).
+		SetMemoryFromGB(1).SetMemoryToGB(64).SetPriceFromMilli(0).SetPriceToMilli(0).Save(ctx)
 	key, _ := secrets.GenerateMasterKey()
 	box, _ := secrets.New(key)
 	rawToken, prefix, _ := secrets.RandomToken("gmc", 32)
@@ -145,9 +151,15 @@ func TestStreamableHTTPToolsWithAgentToken(t *testing.T) {
 	if !strings.Contains(serverInstructions, "never call submit_prepared_experiment until the Owner explicitly confirms that digest") || !strings.Contains(serverInstructions, "submit scope are limits and technical capabilities, not financial approval") {
 		t.Fatal("MCP server instructions omit the exact-digest Owner approval boundary")
 	}
+	if !strings.Contains(serverInstructions, "returns approval_required until an Owner approves that digest in the Gemcp console") {
+		t.Fatal("MCP server instructions omit the stored Owner approval")
+	}
 	toolNames := map[string]bool{}
 	for _, tool := range tools.Tools {
 		toolNames[tool.Name] = true
+		if strings.Contains(tool.Name, "approv") || strings.Contains(tool.Name, "confirm") {
+			t.Fatalf("tool %q would let an Agent approve its own proposal", tool.Name)
+		}
 		if tool.Name != "update_research_workspace" {
 			continue
 		}
@@ -233,17 +245,25 @@ func TestStreamableHTTPToolsWithAgentToken(t *testing.T) {
 		t.Fatalf("registered dataset = %+v", datasetOutput)
 	}
 
-	submitted, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "submit_experiment", Arguments: map[string]any{
+	submitArguments := map[string]any{
 		"repository_id": repository.PublicID.String(),
 		"commit_sha":    "0123456789012345678901234567890123456789",
 		"command":       "python train.py", "max_runtime_seconds": 3600, "idempotency_key": "mcp-request-0001",
-	}})
+	}
+	// The default runtime is paid AutoDL, which this path cannot start.
+	assertApprovalRequired(t, ctx, session, "submit_experiment", submitArguments)
+	if count, err := client.Experiment.Query().Count(ctx); err != nil || count != 0 {
+		t.Fatalf("a paid submit_experiment created %d Experiments, %v", count, err)
+	}
+	submitArguments["environment_id"] = selfHostedEnvironment.PublicID.String()
+	submitArguments["resource_profile_id"] = selfHostedProfile.PublicID.String()
+	submitted, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "submit_experiment", Arguments: submitArguments})
 	if err != nil || submitted.IsError {
 		t.Fatalf("submit_experiment = %+v, %v", submitted, err)
 	}
 	var submitOutput experiment.SubmitResult
 	decodeStructured(t, submitted.StructuredContent, &submitOutput)
-	if submitOutput.Experiment.State != "queued" || submitOutput.Experiment.ReservedCostMilli != 6575 {
+	if submitOutput.Experiment.State != "queued" || submitOutput.Experiment.ReservedCostMilli != 0 {
 		t.Fatalf("unexpected submit output: %+v", submitOutput)
 	}
 
@@ -951,6 +971,7 @@ func TestToolErrorKeepsGraphRefusalsReadable(t *testing.T) {
 	// submit_prepared_experiment checks the Graph bind before spending; its
 	// refusals must tell the Agent why.
 	for err, want := range map[error]string{
+		experiment.ErrApprovalRequired:                experiment.ErrApprovalRequired.Error(),
 		research.ErrNodeLimit:                         "research graph node limit reached",
 		fmt.Errorf("bind: %w", research.ErrEdgeLimit): "research graph edge limit reached",
 		&research.ValidationError{Message: "from_node_id must belong to an active Study"}: "from_node_id must belong to an active Study",

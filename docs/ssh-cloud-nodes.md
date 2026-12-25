@@ -18,7 +18,7 @@ Gemcp does three things in this version:
 
 1. **Channel**: accept SSH and start the Agent's `argv` on the remote host.
 2. **Observe**: process up/down, stdout/stderr tail, exit code, and `metrics.json` only if it exists under `GEMCP_OUTPUT_DIR`.
-3. **Gate**: the Owner confirms a digest of host, user, cwd, and argv. Not an image. Not a dataset list.
+3. **Gate**: the Owner confirms a digest of host, user, cwd, and argv. Not an image. Not a dataset list. Cloud SSH is not metered, so by default the server trusts the Agent to wait for that confirmation. Set **Lab → Project → Owner approval** to **Owner must approve** to have the server require it.
 
 ## Boundaries
 

@@ -95,9 +95,20 @@ Approved images must provide the AutoDL `/root/miniconda3/bin/python3` link, `/u
 
 The normal Agent path separates zero-cost preparation from paid submission. Owners can run the same prepare from Evidence without an Agent Token. `prepare_experiment` resolves a Project-scoped repository and moving ref to a full commit SHA, validates an ordered argv or a named workload, selects unambiguous compatible defaults, checks source, runtime, capacity, image, and budget readiness, and stores a two-hour immutable proposal. Named workloads resolve from `gemcp.yaml` at the verified commit root when present; otherwise Gemcp uses a Project workload saved from a succeeded one-shot. `runtime_preset=provision` is the Gemcp-owned AutoDL dataset fetch: omit argv, confirm the digest, and the Runner downloads registered HTTPS sources onto `/root/autodl-fs`. Optional `install_dependencies` installs `requirements.gemcp.txt` or `requirements.txt` with `python -m pip install --user`. For experimental Cloud SSH it also binds the registered host, pins host, user, cwd, and argv, and injects registered `GEMCP_DATASET_*` values; Cloud SSH does not download datasets. It creates no Experiment, Attempt, Provider resource, or budget entry.
 
-After the human confirms the exact digest, `submit_prepared_experiment` reruns preflight and rechecks all execution-relevant configuration and budget inside the Serializable creation boundary. The proposal itself is the server-owned idempotency key: one proposal can create at most one Experiment, and an identical retry returns it.
+On a paid backend, an Owner must first approve the exact digest in the console. Until then `submit_prepared_experiment` returns `approval_required` and creates nothing. After the human confirms the digest, `submit_prepared_experiment` reruns preflight and rechecks all execution-relevant configuration, budget, and any required approval inside the Serializable creation boundary. The proposal itself is the server-owned idempotency key: one proposal can create at most one Experiment, and an identical retry returns it.
 
-Prepared Experiments persist `execution_mode=argv` and the exact argument array. The display command is never execution authority. AutoDL executes the array with `shell=False`. A Self-hosted Node must advertise argv capability and passes the vector directly to the OCI process using an explicit entrypoint. Cloud SSH starts the same argv vector as a host process over SSH. Existing Experiments default to `execution_mode=shell`; `submit_experiment` remains the explicit Advanced compatibility path.
+The console uses two Owner-session routes. `approve` stores the [Owner approval](graph-contract.md#owner-approval) and starts nothing; `submit` approves and creates the Experiment in one transaction. An Agent Token cannot call either one.
+
+```http
+POST /api/v1/projects/<project-uuid>/experiment-proposals/<proposal-uuid>/approve
+POST /api/v1/projects/<project-uuid>/experiment-proposals/<proposal-uuid>/submit
+Content-Type: application/json
+X-CSRF-Token: <session-csrf-token>
+
+{"confirmation_digest":"sha256:...","confirmed":true}
+```
+
+Prepared Experiments persist `execution_mode=argv` and the exact argument array. The display command is never execution authority. AutoDL executes the array with `shell=False`. A Self-hosted Node must advertise argv capability and passes the vector directly to the OCI process using an explicit entrypoint. Cloud SSH starts the same argv vector as a host process over SSH. Existing Experiments default to `execution_mode=shell`; `submit_experiment` remains the explicit Advanced compatibility path, except on paid backends, where it is refused because there is no proposal to approve.
 
 ## Backend diagnostics
 

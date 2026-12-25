@@ -9,7 +9,7 @@ An Agent Token is bound to one project and a selected set of scopes:
 | Scope | Allows |
 | --- | --- |
 | `read` | Read project options, costs, experiments, artifacts, and the Agent guide |
-| `submit` | Report controlled Agent phases and prepare or enqueue immutable experiments |
+| `submit` | Report controlled Agent phases, prepare proposals, and submit them. A paid proposal also needs your approval in the console; no scope can give it |
 | `cancel` | Request cancellation of queued or active experiments |
 | `configure` | Register and verify repositories, register AutoDL dataset bindings and HTTPS sources, register Provider-visible Environments, request a zero-cost image bake, and declare dataset paths below an already approved trusted workspace root |
 | `operate_nodes` | Register Cloud SSH hosts and rotate their credentials. Off by default. Not included in `configure`. |
@@ -28,7 +28,7 @@ Existing active Token scopes can be edited from the Agents table. The update tak
 6. Let the Agent enable Gemcp MCP in the research repository directory. Its provisional credential is read-only until tool, guide, option, and cost verification succeeds.
 7. Confirm the setup row becomes **Completed**, then let the Agent reload or restart its MCP client once so the Gemcp tools are available.
 8. The advanced **Token** action remains available when you must install a secret through a client's secret store without the setup link.
-9. Require the Agent to show the exact prepared Proposal, full commit, argv, resource, runtime, digest, expiry, and worst-case reservation before paid work.
+9. Require the Agent to show the exact prepared Proposal, full commit, argv, resource, runtime, digest, expiry, and worst-case reservation before paid work. Then approve that digest in **Evidence**.
 10. After a succeeded one-shot argv Experiment, open its Evidence detail and use **Save as workload** if you want that command reused. Review the `gemcp.yaml` draft, save it on the Project, or copy it so the Agent can add the same YAML to the repository. Gemcp does not write git. Later prepares can use the saved name; a matching `gemcp.yaml` at the commit still wins.
 11. Monitor the Study, iteration plan, hypotheses, research Graph, and the registered-repository experiment catalog first. The catalog panel shows Original registration and Analysis (Setting, Method, Implementation, metric, Result, link, hash) extracted from research branches. Each hypothesis lists linked Experiments, git branch (`requested_ref` when one was recorded — never an invented default branch), commit, and run records. The Graph node-detail sidebar shows that same branch. Latest result is the newest evidence by `occurred_at`. Agent phases, Proposals, Experiments, runtime evidence, live output, and backend cleanup remain in the Lab layer. Agents monitor Experiments through `get_experiment` (`assessment`, `attempts`, `log_tail`, and `metrics`); they do not receive SSH or remote files. Activity is limited to controlled phases and must never contain prompts, reasoning, source contents, environment values, or credentials. The Agent follows `get_next_actions`, binds a connected `from_node_id` into prepared Proposals, and closes runs with `close_run` (result plus highlight observation). Owners can do the same Close run from Evidence detail or a Research next action without fabricating an Agent Token. Graph tools never start a workload. Vocabulary is the [Hypothesis–experiment Graph contract](../docs/graph-contract.md).
 12. Revoke the issued Token immediately if its use is unexpected.
@@ -186,14 +186,25 @@ Use the connected Gemcp MCP server and follow its Agent operating guide. Call
 get_project_options and get_project_cost first. Before paid work, show me the
 full commit SHA, exact command, approved environment/resource IDs, runtime,
 worst-case reservation, and exact confirmation digest. Wait for my explicit
-approval of that digest.
+approval of that digest. I approve paid runs in the Gemcp console, not in chat.
 After submission, monitor the returned experiment ID to a terminal state and
 report artifacts, metrics, estimated charge, and any failure details.
 ```
 
 ## Approval boundary
 
-A `submit` scope is technical capability, not blanket financial approval. In v0.19, every prepared proposal requires per-experiment Owner confirmation of the exact digest after reviewing its immutable specification and worst-case reservation. The Owner may confirm in Evidence or explicitly authorize the Agent to submit that same digest. Gemcp enforces project budget and per-experiment caps, but those ceilings are not approvals. Standing approvals are not implemented; they remain a later design item.
+A `submit` scope is technical capability, not blanket financial approval: every prepared proposal requires per-experiment Owner confirmation of the exact digest after reviewing its immutable specification and worst-case reservation.
+
+On the paid backends, AutoDL Private Cloud and Public Elastic, the server enforces this. `submit_prepared_experiment` returns `approval_required`, creates no Experiment, and reserves no budget until you approve that digest in **Evidence**:
+
+- **Confirm and start** approves the proposal and submits it for you.
+- **Approve for the Agent** stores your approval and starts nothing. The Agent can then submit that digest until the proposal expires.
+
+Saying yes to the Agent in chat does not approve a paid run, and no MCP tool can approve one. An approval covers one proposal and its exact digest, so a changed proposal needs a new one. `submit_experiment` has no proposal to approve, so paid backends refuse it. Your console login is what approves: never give it to an Agent.
+
+Self-hosted and Cloud SSH runs are not metered. By default (`approval_mode=agent_relay`) the server lets the Agent submit them, and only its instructions tell it to wait for you. To make the server require your approval there too, open **Lab → Project → Owner approval** and choose **Owner must approve** (`owner_required`). No setting removes the approval from paid backends.
+
+Gemcp also enforces project budget and per-experiment caps, but those ceilings are not approvals. Standing approvals are not implemented; they remain a later design item.
 
 Prepared submission has an idempotency boundary on the same proposal and digest. If the response is lost, retry that exact pair instead of preparing or approving a replacement run.
 
@@ -207,6 +218,7 @@ Prepared submission has an idempotency boundary on the same proposal and digest.
 6. Commit verification failures mean the full SHA is not reachable from the registered repository.
 7. Queued work should be queried, not resubmitted. The Owner should inspect runtime status and dispatch policy.
 8. Cancellation is durable, but Provider cleanup is asynchronous; monitor until terminal state and resource release.
+9. `approval_required` means the Agent tried to submit a digest you have not approved. Nothing was submitted. Review that proposal in **Evidence**, then approve it or leave it to expire.
 
 ## Rotation and incident response
 

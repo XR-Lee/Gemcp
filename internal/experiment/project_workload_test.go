@@ -52,6 +52,7 @@ func TestOwnerSaveWorkloadRejectsFailedNamedAndInvalid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	approveProposal(t, service, f.principal, prepared.Proposal)
 	submitted, err := service.SubmitPrepared(ctx, f.principal, SubmitPreparedInput{
 		ProposalID: prepared.Proposal.ID, ConfirmationDigest: prepared.Proposal.ConfirmationDigest,
 	})
@@ -83,6 +84,7 @@ func TestOwnerSaveWorkloadRejectsFailedNamedAndInvalid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	approveProposal(t, named, f.principal, namedPrepared.Proposal)
 	namedSubmitted, err := named.SubmitPrepared(ctx, f.principal, SubmitPreparedInput{
 		ProposalID: namedPrepared.Proposal.ID, ConfirmationDigest: namedPrepared.Proposal.ConfirmationDigest,
 	})
@@ -143,6 +145,7 @@ func succeededOneShot(t *testing.T, f fixture) (*Service, View) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	approveProposal(t, service, f.principal, prepared.Proposal)
 	submitted, err := service.SubmitPrepared(ctx, f.principal, SubmitPreparedInput{
 		ProposalID: prepared.Proposal.ID, ConfirmationDigest: prepared.Proposal.ConfirmationDigest,
 	})

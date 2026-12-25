@@ -716,6 +716,26 @@ func TimezoneContainsFold(v string) predicate.Project {
 	return predicate.Project(sql.FieldContainsFold(FieldTimezone, v))
 }
 
+// ApprovalModeEQ applies the EQ predicate on the "approval_mode" field.
+func ApprovalModeEQ(v ApprovalMode) predicate.Project {
+	return predicate.Project(sql.FieldEQ(FieldApprovalMode, v))
+}
+
+// ApprovalModeNEQ applies the NEQ predicate on the "approval_mode" field.
+func ApprovalModeNEQ(v ApprovalMode) predicate.Project {
+	return predicate.Project(sql.FieldNEQ(FieldApprovalMode, v))
+}
+
+// ApprovalModeIn applies the In predicate on the "approval_mode" field.
+func ApprovalModeIn(vs ...ApprovalMode) predicate.Project {
+	return predicate.Project(sql.FieldIn(FieldApprovalMode, vs...))
+}
+
+// ApprovalModeNotIn applies the NotIn predicate on the "approval_mode" field.
+func ApprovalModeNotIn(vs ...ApprovalMode) predicate.Project {
+	return predicate.Project(sql.FieldNotIn(FieldApprovalMode, vs...))
+}
+
 // HasTenant applies the HasEdge predicate on the "tenant" edge.
 func HasTenant() predicate.Project {
 	return predicate.Project(func(s *sql.Selector) {

@@ -4,7 +4,7 @@
 
 A coding agent can write a good experiment. It can also burn your budget and your GPU quota while you sleep.
 
-**Gemcp is the gate in front of that spend.** An agent may only *prepare* a run. You confirm one exact digest — repository, full commit, argv, backend, worst-case CNY — and only then is budget reserved. Gemcp schedules the work and writes the result back onto a research Graph as evidence.
+**Gemcp is the gate in front of that spend.** An agent can *prepare* a paid run but cannot start it on its own. You approve one exact digest in the console — repository, full commit, argv, backend, worst-case CNY. Until you do, the server refuses the agent's submit and reserves no budget. Gemcp then schedules the work and writes the result back onto a research Graph as evidence.
 
 > **Work in progress (WIP).** Gemcp is an early alpha. APIs, the UI, and the docs may change.
 
@@ -19,14 +19,14 @@ You record a hypothesis on the Graph
         │
 Agent prepares a zero-cost proposal  (prepare_experiment)
         │
-You confirm the exact digest
+You approve the exact digest         (Evidence, in the console)
         │
 Agent submits once                   (submit_prepared_experiment)
         │
 Gemcp writes the run, then the result (close_run)
 ```
 
-Recording a Graph node never starts a machine. A `submit` scope is technical capability, not a blank check.
+Recording a Graph node never starts a machine. A `submit` scope is technical capability, not a blank check. What the server enforces on each backend: [How a paid run starts](#how-a-paid-run-starts).
 
 <p align="center">
   <img src="docs/images/readme-graph.png" alt="Research Graph: question, hypothesis, plan, run result, and observations on a time axis" width="960" />
@@ -38,7 +38,7 @@ Provider tokens, node credentials, and audit stay in a separate **Lab** layer. A
 ## What you get
 
 - **Owner-first console** — start from the research question, not from GPU inventory.
-- **Human-confirmed spend** — an agent can only *prepare* a run. You approve the exact digest before budget is reserved.
+- **Owner-approved spend** — an agent can *prepare* a paid run, but the server refuses to submit it or reserve budget until you approve that exact digest in the console.
 - **MCP in the research repo** — Cursor, Claude Code, Codex, OpenCode, Grok, and Pi. Enable Gemcp in that directory, not as a global server.
 - **Four compute backends** — local CPU (no NVIDIA), Cloud SSH, Self-hosted Docker GPUs, or AutoDL. They do not silently fall back to one another.
 - **One vocabulary** — Study, hypothesis, run, result. The same words appear in the console, MCP, and [Graph contract](docs/graph-contract.md).
@@ -83,7 +83,7 @@ The index of shipped and planned work is [docs/roadmap.md](docs/roadmap.md). Not
 1. Sign in and open **Lab → Agent**.
 2. Create a short-lived **MCP setup link** (Handshake prompt if you also want Cloud SSH). Send it only to the intended agent, in the research repository directory.
 3. Let the agent enroll itself. Do not paste a long-lived Token into chat.
-4. Before any paid run, the agent must show you the proposal (repo, commit, command, resource, worst-case CNY, confirmation digest). Approve that exact digest — in Evidence, or by telling the agent to submit it.
+4. Before any paid run, the agent must show you the proposal (repo, commit, command, resource, worst-case CNY, confirmation digest). Approve that exact digest in **Evidence**: **Confirm and start** runs it, and **Approve for the Agent** lets the agent submit it. Saying yes in chat does not approve a paid run.
 
 Cursor project config (`.cursor/mcp.json`), after you have a Token in the environment:
 
@@ -103,11 +103,20 @@ Cursor project config (`.cursor/mcp.json`), after you have a Token in the enviro
 
 Production uses `https://<gemcp-host>/mcp`. Client-by-client snippets: [Owner MCP guide](guides/owner-mcp.md). Full tool list: [MCP clients](docs/mcp.md).
 
-A `submit` scope is technical capability, not a blank check. Every prepared proposal still needs your confirmation of that digest.
+A `submit` scope is technical capability, not a blank check. A paid proposal still needs your approval of its digest, and only the console can give it.
 
 ## How a paid run starts
 
-The flow at the top of this page is enforced on the server, not in a prompt. `submit_experiment` is an Advanced compatibility path and is rejected while a Study is active. Spend rules, legal edges, and what `close_run` may write: [Graph contract](docs/graph-contract.md).
+On the paid AutoDL backends, your approval is enforced on the server, not in a prompt:
+
+- `submit_prepared_experiment` returns `approval_required` until an Owner has approved that proposal's exact digest in the console. Before that there is no Experiment and no reservation.
+- An approval covers one proposal and one digest, and ends when the proposal expires, two hours after it was prepared. A changed proposal needs a new one. Gemcp records who approved it and when.
+- An agent cannot approve its own run. No MCP tool approves, the approve route rejects Agent Tokens, and a chat reply does not count.
+- `submit_experiment`, the Advanced compatibility path, has no proposal to approve, so paid backends refuse it. It is also rejected while a Study is active.
+
+Self-hosted, Cloud SSH, and local CPU runs are not metered. By default the server lets the agent submit those itself, and waiting for you is only an instruction to the agent. To make the server require your approval there too, set **Lab → Project → Owner approval** to **Owner must approve**.
+
+Spend rules, legal edges, and what `close_run` may write: [Graph contract](docs/graph-contract.md).
 
 ## Where work runs
 
@@ -190,9 +199,11 @@ make frontend-e2e
 
 No real AutoDL, SMTP, Git, Runner, Agent setup, Node setup, or experiment secret belongs in this repository. Provider, SMTP, and Git private credentials are encrypted at rest. Agent and Node setup codes and their long-lived Tokens are stored only as HMAC digests. AutoDL Runner Tokens are Attempt-scoped and never passed to the user command environment. Self-hosted workload containers receive no Gemcp credential.
 
+An Owner's console login is what approves paid runs. Keep it, and any `.env` that holds the Owner password, away from agents.
+
 ## Non-goals
 
-- Recording a Graph node never starts a machine. A paid run still needs the confirmed digest in [How a paid run starts](#how-a-paid-run-starts).
+- Recording a Graph node never starts a machine. A paid run still needs your approval of its digest: [How a paid run starts](#how-a-paid-run-starts).
 - Provider tokens, node credentials, and SSH material stay in Lab. Agents do not receive them.
 - AutoDL, Self-hosted, and Cloud SSH do not silently fall back to one another.
 - Redis and Kubernetes are not required. The Vue console is embedded in the Go binary.

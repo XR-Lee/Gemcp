@@ -305,7 +305,7 @@ submit_prepared_experiment {
 
 Submission reruns drift-sensitive checks immediately before the Serializable creation transaction. A changed repository, workload manifest, Dataset Binding, Environment, Resource Profile, policy, or reservation returns `EXPERIMENT_PROPOSAL_CHANGED` and creates no Experiment.
 
-The invocation after explicit human confirmation is the confirmation signal. A separate caller-supplied boolean does not add meaningful protection for MCP.
+A caller-supplied confirmation boolean would add no protection, because the caller is the Agent. On paid backends the confirmation is a server-side record instead: submission returns `approval_required` until an Owner has approved this digest in the console. See [Owner approval](graph-contract.md#owner-approval).
 
 ### Server-managed idempotency
 
@@ -473,7 +473,7 @@ This must not become filesystem browsing or an SSH substitute.
 
 ## Approval policies
 
-Explicit confirmation remains the default for paid work. An optional Owner-created standing policy can reduce repetitive confirmation for tightly bounded workloads:
+Paid work requires a stored Owner approval of each proposal digest. A later, optional Owner-created standing policy can reduce repetitive confirmation for tightly bounded workloads:
 
 ```text
 repository=pointmamba
@@ -534,6 +534,7 @@ The simplified interface must preserve these invariants:
 
 - paid dispatch always uses a verified full commit SHA;
 - proposal confirmation is bound to all execution-relevant state;
+- an Agent cannot submit a paid proposal without a stored Owner approval of its digest;
 - preparation creates no budget reservation or Provider resource;
 - submission revalidates drift and budget inside the creation boundary;
 - one proposal creates at most one Experiment;
@@ -553,7 +554,7 @@ Keep the current tools during migration:
 get_usage_guide
 get_project_options
 get_project_cost
-submit_experiment              # Advanced direct path
+submit_experiment              # Advanced direct path; refused on paid backends
 get_experiment
 list_experiments
 cancel_experiment
@@ -650,7 +651,7 @@ The design is successful when:
 - a lost submission response can be retried without creating another Experiment;
 - a terminal `get_experiment` response explains workload, assessment, Attempts, Runner stages, backend cleanup, artifacts, and cost without database access;
 - Dataset Binding violations fail before training instead of triggering path searches or downloads;
-- the Advanced direct submission path remains available and equally safe;
+- the Advanced direct submission path remains available where no Owner approval is required;
 - no simplification weakens budget, approval, credential, cancellation, or cleanup controls.
 
 ## Open decisions
@@ -669,6 +670,7 @@ The current proposal lifetime is two hours and proposals are immutable. Refreshi
 
 - [`internal/experiment/proposal_prepare.go`](../internal/experiment/proposal_prepare.go) resolves and persists zero-cost prepared proposals.
 - [`internal/experiment/proposal_submit.go`](../internal/experiment/proposal_submit.go) confirms drift and atomically creates the Experiment and reservation.
+- [`internal/experiment/proposal_approval.go`](../internal/experiment/proposal_approval.go) decides which submissions need an Owner approval and stores it.
 - [`internal/mcpserver/server.go`](../internal/mcpserver/server.go) registers the twenty-six MCP tools, including both prepared-path tools.
 - [`internal/diagnostic/types.go`](../internal/diagnostic/types.go) defines the richer proposal and observation model.
 - [`docs/diagnostics.md`](diagnostics.md) documents the existing drift-protected two-stage confirmation workflow.

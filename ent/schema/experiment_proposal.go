@@ -39,6 +39,14 @@ func (ExperimentProposal) Fields() []ent.Field {
 		field.String("confirmation_digest").NotEmpty().MaxLen(80).Immutable(),
 		field.Time("expires_at").Immutable(),
 		field.Time("submitted_at").Optional().Nillable(),
+		// The Owner approval record. approved_digest is a copy of the digest the
+		// Owner reviewed, so the approval holds only while it still equals
+		// confirmation_digest. All four are null until an Owner approves, and on
+		// every proposal written before approvals existed.
+		field.String("approved_by").Optional().MaxLen(120),
+		field.Time("approved_at").Optional().Nillable(),
+		field.String("approved_digest").Optional().MaxLen(80),
+		field.Enum("approval_channel").Values("console").Optional().Nillable(),
 	}
 }
 

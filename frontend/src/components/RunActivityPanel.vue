@@ -77,7 +77,19 @@ function proposalLabel(proposal: ProposalActivity) {
   if (!proposal.eligible) return t('Preflight blocked', '预检阻塞')
   if (proposal.status === 'submitted') return t('Submitted', '已提交')
   if (proposal.status === 'expired') return t('Expired', '已过期')
+  if (proposal.approved_at) return t('Approved', '已批准')
   return t('Prepared', '已准备')
+}
+
+function proposalNote(proposal: ProposalActivity) {
+  if (proposal.approved_at) {
+    const expires = formatTime(proposal.expires_at)
+    return t(`Approved. The Agent can submit this exact digest until ${expires}.`, `已批准。Agent 可在 ${expires} 前提交当前精确摘要。`)
+  }
+  if (proposal.agent_token_prefix && !proposal.requires_owner_approval) {
+    return t('Gemcp does not meter this backend, so the Agent can submit this without your approval.', 'Gemcp 不对此后端计费，Agent 无需你的批准即可提交。')
+  }
+  return t('Owner confirmation is required for this exact digest.', '此提案必须由 Owner 确认当前精确摘要。')
 }
 
 function formatTime(value: string) {
@@ -130,7 +142,7 @@ function checkSummary(proposal: ProposalActivity) {
             <span class="proposal-result" :data-tone="proposalTone(proposal)"><strong>{{ proposalLabel(proposal) }}</strong><small>{{ checkSummary(proposal) }} · {{ money(proposal.reserved_cost_milli) }}</small></span>
           </button>
           <div v-if="proposal.status === 'prepared' && proposal.eligible" class="proposal-actions">
-            <span>{{ t('Owner confirmation is required for this exact digest.', '此提案必须由 Owner 确认当前精确摘要。') }}</span>
+            <span>{{ proposalNote(proposal) }}</span>
             <button class="primary-button small-button proposal-confirm-button" type="button" :disabled="confirmingProposalId === proposal.id" @click="emit('confirmProposal', proposal)">
               <LoaderCircle v-if="confirmingProposalId === proposal.id" :size="15" class="spinning" />
               <ShieldCheck v-else :size="15" />

@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"entgo.io/ent/dialect"
+	"github.com/XR-Lee/Gemcp/ent"
+	"github.com/XR-Lee/Gemcp/ent/auditevent"
 	"github.com/XR-Lee/Gemcp/ent/enttest"
 	"github.com/XR-Lee/Gemcp/internal/auth"
 	"github.com/XR-Lee/Gemcp/internal/datasetcatalog"
@@ -141,6 +143,66 @@ func TestOwnerCanUpdateProjectPolicyAndDatasetBindings(t *testing.T) {
 	}
 }
 
+func TestOwnerCanChangeProjectApprovalMode(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	client := enttest.Open(t, dialect.SQLite, "file:project-approval-mode-http?mode=memory&cache=shared&_fk=1")
+	defer client.Close()
+	ctx := context.Background()
+	tenant, err := client.Tenant.Create().SetName("Lab").Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	project, err := client.Project.Create().
+		SetTenantID(tenant.ID).SetName("Research").SetSlug("research").
+		SetMonthlyBudgetMilli(100_000).SetMaxExperimentMilli(20_000).SetMaxRuntimeSeconds(3600).Save(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		c.Set(principalContextKey, authenticatedContext{Principal: auth.Principal{
+			TenantID: tenant.ID, TenantPublicID: tenant.PublicID.String(), UserPublicID: "owner-1", Role: "owner",
+		}})
+		c.Next()
+	})
+	handlers := NewProjectHandlers(client)
+	router.GET("/projects", handlers.List)
+	router.PATCH("/projects/:id", handlers.Update)
+
+	for _, test := range []struct {
+		name, body, mode string
+		status           int
+	}{
+		{name: "unchanged default", body: `{"approval_mode":"agent_relay"}`, status: http.StatusBadRequest, mode: "agent_relay"},
+		{name: "unknown mode", body: `{"approval_mode":"none"}`, status: http.StatusBadRequest, mode: "agent_relay"},
+		{name: "blank mode", body: `{"approval_mode":""}`, status: http.StatusBadRequest, mode: "agent_relay"},
+		{name: "unknown mode with a valid limit", body: `{"approval_mode":"none","max_runtime_seconds":1800}`, status: http.StatusBadRequest, mode: "agent_relay"},
+		{name: "mode alone", body: `{"approval_mode":"owner_required"}`, status: http.StatusOK, mode: "owner_required"},
+		{name: "limit keeps the mode", body: `{"max_runtime_seconds":7200}`, status: http.StatusOK, mode: "owner_required"},
+		{name: "rejected limit keeps the mode", body: `{"approval_mode":"agent_relay","max_experiment_milli":200000}`, status: http.StatusBadRequest, mode: "owner_required"},
+	} {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPatch, "/projects/"+project.PublicID.String(), strings.NewReader(test.body))
+		request.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(response, request)
+		if response.Code != test.status {
+			t.Fatalf("%s: status=%d body=%s", test.name, response.Code, response.Body.String())
+		}
+		if test.status == http.StatusOK && !strings.Contains(response.Body.String(), `"approval_mode":"`+test.mode+`"`) {
+			t.Fatalf("%s: body=%s", test.name, response.Body.String())
+		}
+		list := httptest.NewRecorder()
+		router.ServeHTTP(list, httptest.NewRequest(http.MethodGet, "/projects", nil))
+		if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"approval_mode":"`+test.mode+`"`) {
+			t.Fatalf("%s: projects status=%d body=%s", test.name, list.Code, list.Body.String())
+		}
+	}
+	audits, err := client.AuditEvent.Query().Where(auditevent.ActionEQ("project.policy_updated")).Order(ent.Asc(auditevent.FieldID)).All(ctx)
+	if err != nil || len(audits) != 2 || audits[0].Metadata["approval_mode"] != "owner_required" || audits[0].ActorID != "owner-1" {
+		t.Fatalf("policy audits = %+v, %v", audits, err)
+	}
+}
+
 func TestOwnerPreparedSubmitRequiresExplicitConfirmation(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	client := enttest.Open(t, dialect.SQLite, "file:owner-confirm-http?mode=memory&cache=shared&_fk=1")
@@ -161,16 +223,19 @@ func TestOwnerPreparedSubmitRequiresExplicitConfirmation(t *testing.T) {
 		c.Next()
 	})
 	router.POST("/projects/:id/experiment-proposals", NewExperimentHandlers(experiment.NewService(client, box, nil)).Prepare)
+	router.POST("/projects/:id/experiment-proposals/:proposalID/approve", NewExperimentHandlers(experiment.NewService(client, box, nil)).ApproveProposal)
 	router.POST("/projects/:id/experiment-proposals/:proposalID/submit", NewExperimentHandlers(experiment.NewService(client, box, nil)).SubmitPrepared)
 
-	response := httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/projects/project-id/experiment-proposals/proposal-id/submit", strings.NewReader(
-		`{"confirmation_digest":"sha256:`+strings.Repeat("ab", 32)+`"}`,
-	))
-	request.Header.Set("Content-Type", "application/json")
-	router.ServeHTTP(response, request)
-	if response.Code != http.StatusConflict || !bytes.Contains(response.Body.Bytes(), []byte("EXPERIMENT_CONFIRMATION_REQUIRED")) {
-		t.Fatalf("unconfirmed submit status=%d body=%s", response.Code, response.Body.String())
+	for _, action := range []string{"approve", "submit"} {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPost, "/projects/project-id/experiment-proposals/proposal-id/"+action, strings.NewReader(
+			`{"confirmation_digest":"sha256:`+strings.Repeat("ab", 32)+`"}`,
+		))
+		request.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusConflict || !bytes.Contains(response.Body.Bytes(), []byte("EXPERIMENT_CONFIRMATION_REQUIRED")) {
+			t.Fatalf("unconfirmed %s status=%d body=%s", action, response.Code, response.Body.String())
+		}
 	}
 
 	prepare := httptest.NewRecorder()

@@ -184,7 +184,7 @@ Study **route** fields (`protocol_branch`, `protocol_doc_path`, `code_ref_patter
 ```text
 Research
   ├── Research     Study, next actions, Graph, plan sync
-  └── Evidence     Experiments, digest confirmation, close_run
+  └── Evidence     Experiments, digest confirmation and approval, close_run
 
 Lab
   ├── Diagnostics  fixed-suite Owner Experiments
@@ -205,15 +205,17 @@ Money is committed only to a bindable run. Isolated nodes and plans that hang on
 flowchart TD
   A["update_research_workspace<br/>connected hypothesis"] --> B["get_next_actions"]
   B --> C["prepare_experiment<br/>from_node_id on hypothesis or plan"]
-  C --> D["Owner confirms exact digest"]
-  D --> E["submit_prepared_experiment<br/>re-validate Graph, then spend"]
+  C --> D["Owner approves exact digest<br/>in the console"]
+  D --> E["submit_prepared_experiment<br/>check approval and Graph, then spend"]
   E --> F["FIFO scheduler · no backend fallback"]
   F --> G["get_experiment<br/>state, log_tail, metrics"]
   G --> H["close_run<br/>result + highlight observation"]
   H --> I["export_research_plan_sync<br/>docs-only markdown; no git push"]
 ```
 
-`submit_experiment` is an Advanced compatibility path and is rejected while a Study is active.
+The approval is a record on the proposal, not a prompt rule. On AutoDL, `submit_prepared_experiment` returns `approval_required` until an Owner session has approved that exact digest. Self-hosted and Cloud SSH need the same record when the Project `approval_mode` is `owner_required`. See [Owner approval](graph-contract.md#owner-approval).
+
+`submit_experiment` is an Advanced compatibility path. It is rejected while a Study is active, and wherever an Owner approval is required.
 
 ### HTTP and MCP surfaces
 
@@ -232,7 +234,7 @@ Public / unauthenticated
 
 Owner session + CSRF
   /api/v1/projects/:id/research          Graph, close_run, plan-sync
-  /api/v1/projects/:id/experiment-proposals
+  /api/v1/projects/:id/experiment-proposals  prepare, approve, submit
   /api/v1/experiments                    evidence and artifacts
   Lab: finance, provider, runtime, nodes, ssh-cloud-nodes,
        agent-tokens, diagnostics, image-bakes, notifications,
@@ -285,7 +287,7 @@ Selecting the wrong backend fails. Cloud SSH details are in [Cloud SSH nodes](ss
 
 PostgreSQL is authoritative for identity, configuration, expiring Experiment Proposals, experiments, attempts, reservations, provider resources, idempotency records, audit events, and leases. In-memory queues may wake workers but never own job state.
 
-A submitted Experiment is immutable. The normal Agent path resolves a ref and compatible defaults into an expiring, zero-cost Proposal. Its digest binds Project policy, repository identity, full commit, structured argv, Environment, Resource Profile, runtime, and reservation. Confirmed submission rechecks drift and budget in a serializable transaction; the Proposal itself ensures that one confirmation creates at most one Experiment. The Advanced direct path retains Token-scoped caller idempotency and shell-command compatibility. Owner diagnostics create the same immutable Experiment without fabricating Agent Token attribution; a linked `DiagnosticRun` stores only hashed idempotency material, the fixed suite, Owner identity, and the confirmed preflight snapshot. Infrastructure retries create Attempts under the same Experiment. A manual rerun creates a new Experiment.
+A submitted Experiment is immutable. The normal Agent path resolves a ref and compatible defaults into an expiring, zero-cost Proposal. Its digest binds Project policy, repository identity, full commit, structured argv, Environment, Resource Profile, runtime, and reservation. Confirmed submission rechecks drift, budget, and any required Owner approval in a serializable transaction; the Proposal itself ensures that one confirmation creates at most one Experiment. The Advanced direct path retains Token-scoped caller idempotency and shell-command compatibility. Owner diagnostics create the same immutable Experiment without fabricating Agent Token attribution; a linked `DiagnosticRun` stores only hashed idempotency material, the fixed suite, Owner identity, and the confirmed preflight snapshot. Infrastructure retries create Attempts under the same Experiment. A manual rerun creates a new Experiment.
 
 The remote MCP endpoint uses the official Go SDK's Streamable HTTP transport. Agent Bearer Tokens are checked against PostgreSQL for each request, and MCP sessions are bound to the authenticated Token identity. Owner-only APIs issue project credentials with bounded scopes and optional expiry, return plaintext once, and generate the canonical MCP URL only from `GEMCP_PUBLIC_URL`.
 
@@ -313,6 +315,6 @@ Stopped-container reuse is an opportunistic cache. Correctness cannot depend on 
 
 Agent Bearer Tokens identify project-scoped principals and are stored as keyed hashes. Issuance and revocation are audited; token lists expose only prefix, scopes, status, expiry, and usage timestamps. Pi enrollment uses a short-lived fragment setup code stored only as a keyed hash; its retryable read-only Token is deterministically HMAC-derived and never stored recoverably. Verified completion atomically activates the Owner-selected scopes and lifetime. One-time MCP exports contain a live secret and are never persisted by Gemcp. AutoDL, Git Deploy Key, write-only repository `https_token`, SMTP, Cloud SSH host credentials, and transient Runner credentials are encrypted with a master key that is not stored in PostgreSQL. GitHub host keys are pinned by trusted SHA256 fingerprint before a repository can become active.
 
-Owner Sessions use Secure, HttpOnly, SameSite=Strict cookies plus CSRF validation for state-changing requests. API and MCP responses are marked `no-store`, including first-run and Agent enrollment responses that contain credentials. Provider responses expose only a credential-presence boolean; neither plaintext Token nor ciphertext has an API representation.
+Owner Sessions use Secure, HttpOnly, SameSite=Strict cookies plus CSRF validation for state-changing requests. Approving a proposal is one of those requests, so an Agent Token cannot do it. An instance with an HTTPS public origin can run paid work, so it always asks for the Owner password, even in development. API and MCP responses are marked `no-store`, including first-run and Agent enrollment responses that contain credentials. Provider responses expose only a credential-presence boolean; neither plaintext Token nor ciphertext has an API representation.
 
 Experiments may access the public Internet. Any injected Secret must therefore be project-scoped, low privilege, and readily rotatable. Gemcp does not claim to sandbox arbitrary experiment code.

@@ -5,7 +5,7 @@ const empty = new URLSearchParams(window.location.search).has('empty')
 const project = {
   id: projectID, name: 'Point Models', slug: 'point-models', status: 'active',
   monthly_budget_milli: 100000, max_experiment_milli: 20000, max_concurrency: 2, max_runtime_seconds: 86400,
-  timeout_extension_seconds: 3600, termination_grace_seconds: 60, timezone: 'Asia/Shanghai',
+  timeout_extension_seconds: 3600, termination_grace_seconds: 60, timezone: 'Asia/Shanghai', approval_mode: 'agent_relay',
 }
 
 const datasetBindingRecords: Array<{
@@ -82,6 +82,18 @@ const experiments = [
     graph_linked: false, orphaned: true,
   },
 ]
+
+const preparedProposal = {
+  id: 'proposal-elastic-1', status: 'prepared', eligible: true, agent_label: 'training-agent',
+  agent_token_prefix: 'gmc_abcd123', repository_name: 'dynamic-point-mamba', requested_ref: 'autoresearch/m1-gapdelta-confirm-20260824',
+  commit_sha: '0123456789012345678901234567890123456789', display_command: 'python tools/smoke.py --hostname',
+  backend: 'autodl_elastic', environment_name: 'public-elastic', image: 'image-uuid', resource_profile_name: 'rtx4090',
+  repository_access: 'ssh_deploy_key', repository_url: repositories[0].ssh_url, workload: 'objbg-smoke', dataset: 'scanobjectnn-objbg',
+  gpu_models: ['RTX 4090'], gpu_num: 1, runtime_preset: 'smoke', max_runtime_seconds: 300,
+  reserved_cost_milli: 3825, checks: [{ id: 'budget', status: 'pass', summary: 'Budget can reserve' }],
+  confirmation_digest: 'sha256:' + 'ab'.repeat(32), requires_owner_approval: true, created_at: '2026-08-27T16:00:00Z',
+  updated_at: '2026-08-27T16:00:00Z', expires_at: '2026-08-27T18:00:00Z',
+}
 
 const research = {
   project_id: projectID,
@@ -277,7 +289,7 @@ function match(url: URL, method: string, body?: unknown): Response | null {
   if (path === `/api/v1/projects/${projectID}/experiment-proposals` && method === 'POST') {
     return json({
       proposal: {
-        id: 'proposal-owner-1', project_id: projectID, eligible: true, requires_confirmation: true,
+        id: 'proposal-owner-1', project_id: projectID, eligible: true, requires_confirmation: true, requires_owner_approval: true,
         repository: {
           id: repositories[0].id, name: repositories[0].name, ssh_url: repositories[0].ssh_url,
           requested_ref: 'main', commit_sha: '0123456789012345678901234567890123456789',
@@ -293,6 +305,15 @@ function match(url: URL, method: string, body?: unknown): Response | null {
         confirmation_digest: 'sha256:' + 'cd'.repeat(32),
         from_node_id: 'n-h', created_at: '2026-09-11T02:00:00Z', expires_at: '2026-09-11T04:00:00Z',
       },
+    })
+  }
+  if (path.includes('/experiment-proposals/') && path.endsWith('/approve') && method === 'POST') {
+    const input = body && typeof body === 'object' ? body as Record<string, unknown> : {}
+    Object.assign(preparedProposal, { approved_by: 'owner-id', approved_at: '2026-08-27T16:10:00Z', approval_channel: 'console' })
+    return json({
+      proposal_id: preparedProposal.id, confirmation_digest: input.confirmation_digest,
+      approved_by: 'owner-id', approved_at: '2026-08-27T16:10:00Z', approval_channel: 'console',
+      expires_at: preparedProposal.expires_at,
     })
   }
   if (path.includes('/experiment-proposals/') && path.endsWith('/submit') && method === 'POST') {
@@ -368,17 +389,7 @@ function match(url: URL, method: string, body?: unknown): Response | null {
         id: 'activity-1', agent_label: 'training-agent', agent_token_prefix: 'gmc_abcd123',
         phase: 'monitoring', experiment_id: experimentID, at: '2026-08-17T18:05:00Z',
       }],
-      proposals: [{
-        id: 'proposal-elastic-1', status: 'prepared', eligible: true, agent_label: 'training-agent',
-        agent_token_prefix: 'gmc_abcd123', repository_name: 'dynamic-point-mamba', requested_ref: 'autoresearch/m1-gapdelta-confirm-20260824',
-        commit_sha: '0123456789012345678901234567890123456789', display_command: 'python tools/smoke.py --hostname',
-        backend: 'autodl_elastic', environment_name: 'public-elastic', image: 'image-uuid', resource_profile_name: 'rtx4090',
-        repository_access: 'ssh_deploy_key', repository_url: repositories[0].ssh_url, workload: 'objbg-smoke', dataset: 'scanobjectnn-objbg',
-        gpu_models: ['RTX 4090'], gpu_num: 1, runtime_preset: 'smoke', max_runtime_seconds: 300,
-        reserved_cost_milli: 3825, checks: [{ id: 'budget', status: 'pass', summary: 'Budget can reserve' }],
-        confirmation_digest: 'sha256:' + 'ab'.repeat(32), created_at: '2026-08-27T16:00:00Z',
-        updated_at: '2026-08-27T16:00:00Z', expires_at: '2026-08-27T18:00:00Z',
-      }],
+      proposals: [preparedProposal],
       generated_at: '2026-08-17T18:05:00Z',
     })
   }

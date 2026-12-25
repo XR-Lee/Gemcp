@@ -12,6 +12,7 @@ This is the single spec. MCP tools, Owner screens, and Agent guides use these wo
 | **Question** | The Study's opening Graph node. It cannot start a paid run. |
 | **Hypothesis** | A testable claim. New Experiments hang off a connected hypothesis, or a plan under that hypothesis. |
 | **Plan** | Remaining work under a Study. A plan may prepare only when it traces back to a hypothesis through `leads_to` parents in an active Study. |
+| **Owner approval** | An Owner's stored yes to one proposal's exact confirmation digest, given in the Gemcp console. Paid work cannot be submitted without one. A chat reply is not one, and no MCP tool can create one. |
 | **Experiment** | The Lab job: argv, image, GPU, logs, reservation. Created only after a Graph origin is bound into the proposal digest. |
 | **Run** | The Graph node written when a prepared Experiment is submitted. It links the Experiment to its hypothesis or plan. |
 | **Result** | The terminal scientific write for a run. Only `close_run` may create it (`run -produced-> result`). |
@@ -33,7 +34,7 @@ get_next_actions            suggest the next decision or Experiment from that hy
 prepare_experiment          from_node_id = that hypothesis, or a plan under the Study
         │
         ▼
-Owner confirms the digest
+Owner approves the digest   in the Gemcp console; a paid submit is refused without it
         │
         ▼
 submit_prepared_experiment  validates the bind before spending, then writes the run
@@ -58,6 +59,23 @@ A local CPU or CLI Agent follows that path. It does not create an Experiment fir
 3. **A proposal prepared before the Study existed goes stale once a Study opens.** Submit rejects it; prepare again with `from_node_id` on the Graph.
 4. **Advanced `submit_experiment` cannot skip the Study.** If an active Study exists, that tool is rejected (idempotent retries of a submission accepted before the Study still return the same Experiment). Use `prepare_experiment` with `from_node_id`.
 5. **Orphans are a badge.** Evidence still shows Off-graph for leftover or failed binds. New scientific work does not start that way.
+6. **Paid work needs an Owner approval.** The server refuses to submit a paid proposal until an Owner has approved its exact digest. See [Owner approval](#owner-approval).
+
+## Owner approval
+
+An Agent can prepare a paid proposal, but the server will not let it submit one until an Owner has approved that exact digest.
+
+| Backend | Owner approval before `submit_prepared_experiment` |
+| --- | --- |
+| AutoDL Private Cloud, AutoDL Public Elastic (paid) | Always required |
+| Self-hosted, Cloud SSH, and the local CPU host (not metered) | Required only when the Project `approval_mode` is `owner_required` |
+
+- **`requires_owner_approval`** on a proposal says whether it needs one. Until an Owner approves, `submit_prepared_experiment` returns `approval_required` and creates nothing: no Experiment, no reservation, no run. The proposal stays valid, so the Agent repeats the same call after the approval.
+- **Giving it.** The Owner opens the proposal in Evidence. **Confirm and start** approves the digest and submits it in one step. **Approve for the Agent** stores the approval and starts nothing; the Agent can then submit.
+- **What it covers.** One proposal and its exact digest, until that proposal expires. Gemcp stores and audits who approved it and when. A changed proposal has a new digest and needs its own approval.
+- **What does not count.** A chat reply, an activity report, the `submit` scope, or a Project budget. No MCP tool can approve, and the approve route accepts only an Owner's console session.
+- **`approval_mode`** is an Owner setting on the Project. With `agent_relay`, the default, the server accepts an Agent's submit on a backend that is not metered; waiting for the human there is an instruction to the Agent, not a server check. With `owner_required`, those backends need the stored approval too. No mode removes it from a paid backend.
+- **`submit_experiment`** has no proposal for an Owner to approve, so it is refused wherever an approval is required. A retry of a submission that was already accepted still returns the same Experiment.
 
 ## `get_next_actions`
 
@@ -106,7 +124,7 @@ Example: bind `XR-Lee/DynamicPointMamba` (or any similar lab repo) without dumpi
 1. Register the repository (`register_repository` / Owner import). Public HTTPS activates immediately. Private repos stay `pending_key` until verify (Deploy Key or write-only `https_token`); Graph and catalog observation writes remain possible while pending.
 2. Create or update the Study with `repository_id` plus route: `protocol_branch=research-plan`, `protocol_doc_path` for the chapter/card, `code_ref_pattern=autoresearch/*`.
 3. Record a connected hypothesis. Call `get_next_actions`.
-4. `prepare_experiment` with `from_node_id` on that hypothesis and `ref` on an `autoresearch/…` branch. Owner confirms the digest.
+4. `prepare_experiment` with `from_node_id` on that hypothesis and `ref` on an `autoresearch/…` branch. An Owner approves the digest ([Owner approval](#owner-approval)).
 5. `submit_prepared_experiment` writes the Graph `run`. Poll `get_experiment`. `close_run` writes the result and highlight.
 6. `export_research_plan_sync` (dry-run first). Apply the markdown on the docs-only protocol branch. Do not merge training code into `research-plan`.
 

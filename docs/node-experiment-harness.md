@@ -50,7 +50,7 @@ The normal harness Token should use `read` and `submit`. Add `cancel` only when 
 1. Call `get_research_workspace` and `get_next_actions`.
 2. Update the visible iteration plan with `update_research_workspace` when the scientific plan changes.
 3. Commit and push reviewed source changes, then call `prepare_experiment` with that ref and the legal `from_node_id`.
-4. Present the immutable proposal and wait for the required human confirmation of its digest.
+4. Present the immutable proposal and wait for the required human confirmation of its digest. On a paid backend an Owner gives it in the console, and the server refuses the submit without it.
 5. Call `submit_prepared_experiment`, then poll `get_experiment` until terminal. That view already has `state`, `assessment`, `attempts`, `log_tail`, `metrics`, registered artifact names, and settlement. Do not SSH through Gemcp, do not fetch remote files, and do not analyze Docker logs to invent a scalar.
 6. Build one result manifest from the terminal Experiment view. Copy metrics; do not infer or rewrite them silently. `close_run` may omit `metric_name` and copy the prepared `expected_metric` from that view.
 7. Commit only that manifest from a clean publisher clone and push it to a dedicated result branch or pull request.
@@ -123,7 +123,7 @@ A living LLM conversation is not required for that projection. A harness (or any
 
 The harness may autonomously observe runs, update non-spending plans, prepare proposals, publish result manifests, close terminal runs, and propose the next action.
 
-It may not currently submit a new spending or GPU proposal without the exact human confirmation required by `submit_prepared_experiment`. Dynamic planning does not imply dynamic spending authority. Full unattended loops require a separate Owner-approved automation lease that binds at least:
+It may not currently submit a new spending or GPU proposal without the exact human confirmation of its digest. The server enforces that on paid backends with a stored [Owner approval](graph-contract.md#owner-approval). Set the Project `approval_mode` to `owner_required` to enforce it for Self-hosted and Cloud SSH too, which is the safer setting for an unattended harness. Dynamic planning does not imply dynamic spending authority. Full unattended loops require a separate Owner-approved automation lease that binds at least:
 
 - repository and allowed command or named workload
 - image and backend

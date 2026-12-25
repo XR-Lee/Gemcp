@@ -84,6 +84,14 @@ type ExperimentProposal struct {
 	ExpiresAt time.Time `json:"expires_at,omitempty"`
 	// SubmittedAt holds the value of the "submitted_at" field.
 	SubmittedAt *time.Time `json:"submitted_at,omitempty"`
+	// ApprovedBy holds the value of the "approved_by" field.
+	ApprovedBy string `json:"approved_by,omitempty"`
+	// ApprovedAt holds the value of the "approved_at" field.
+	ApprovedAt *time.Time `json:"approved_at,omitempty"`
+	// ApprovedDigest holds the value of the "approved_digest" field.
+	ApprovedDigest string `json:"approved_digest,omitempty"`
+	// ApprovalChannel holds the value of the "approval_channel" field.
+	ApprovalChannel *experimentproposal.ApprovalChannel `json:"approval_channel,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the ExperimentProposalQuery when eager-loading is set.
 	Edges        ExperimentProposalEdges `json:"edges"`
@@ -197,9 +205,9 @@ func (*ExperimentProposal) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case experimentproposal.FieldID, experimentproposal.FieldTenantID, experimentproposal.FieldProjectID, experimentproposal.FieldAgentTokenID, experimentproposal.FieldRepositoryID, experimentproposal.FieldEnvironmentID, experimentproposal.FieldResourceProfileID, experimentproposal.FieldExperimentID, experimentproposal.FieldMaxRuntimeSeconds, experimentproposal.FieldTimeoutExtensionSeconds, experimentproposal.FieldTerminationGraceSeconds, experimentproposal.FieldReservedCostMilli:
 			values[i] = new(sql.NullInt64)
-		case experimentproposal.FieldStatus, experimentproposal.FieldRequestedRef, experimentproposal.FieldCommitSha, experimentproposal.FieldExecutionMode, experimentproposal.FieldDisplayCommand, experimentproposal.FieldRuntimePreset, experimentproposal.FieldConfirmationDigest:
+		case experimentproposal.FieldStatus, experimentproposal.FieldRequestedRef, experimentproposal.FieldCommitSha, experimentproposal.FieldExecutionMode, experimentproposal.FieldDisplayCommand, experimentproposal.FieldRuntimePreset, experimentproposal.FieldConfirmationDigest, experimentproposal.FieldApprovedBy, experimentproposal.FieldApprovedDigest, experimentproposal.FieldApprovalChannel:
 			values[i] = new(sql.NullString)
-		case experimentproposal.FieldCreatedAt, experimentproposal.FieldUpdatedAt, experimentproposal.FieldExpiresAt, experimentproposal.FieldSubmittedAt:
+		case experimentproposal.FieldCreatedAt, experimentproposal.FieldUpdatedAt, experimentproposal.FieldExpiresAt, experimentproposal.FieldSubmittedAt, experimentproposal.FieldApprovedAt:
 			values[i] = new(sql.NullTime)
 		case experimentproposal.FieldPublicID:
 			values[i] = new(uuid.UUID)
@@ -414,6 +422,32 @@ func (_m *ExperimentProposal) assignValues(columns []string, values []any) error
 				_m.SubmittedAt = new(time.Time)
 				*_m.SubmittedAt = value.Time
 			}
+		case experimentproposal.FieldApprovedBy:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field approved_by", values[i])
+			} else if value.Valid {
+				_m.ApprovedBy = value.String
+			}
+		case experimentproposal.FieldApprovedAt:
+			if value, ok := values[i].(*sql.NullTime); !ok {
+				return fmt.Errorf("unexpected type %T for field approved_at", values[i])
+			} else if value.Valid {
+				_m.ApprovedAt = new(time.Time)
+				*_m.ApprovedAt = value.Time
+			}
+		case experimentproposal.FieldApprovedDigest:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field approved_digest", values[i])
+			} else if value.Valid {
+				_m.ApprovedDigest = value.String
+			}
+		case experimentproposal.FieldApprovalChannel:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field approval_channel", values[i])
+			} else if value.Valid {
+				_m.ApprovalChannel = new(experimentproposal.ApprovalChannel)
+				*_m.ApprovalChannel = experimentproposal.ApprovalChannel(value.String)
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -578,6 +612,22 @@ func (_m *ExperimentProposal) String() string {
 	if v := _m.SubmittedAt; v != nil {
 		builder.WriteString("submitted_at=")
 		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("approved_by=")
+	builder.WriteString(_m.ApprovedBy)
+	builder.WriteString(", ")
+	if v := _m.ApprovedAt; v != nil {
+		builder.WriteString("approved_at=")
+		builder.WriteString(v.Format(time.ANSIC))
+	}
+	builder.WriteString(", ")
+	builder.WriteString("approved_digest=")
+	builder.WriteString(_m.ApprovedDigest)
+	builder.WriteString(", ")
+	if v := _m.ApprovalChannel; v != nil {
+		builder.WriteString("approval_channel=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
 	}
 	builder.WriteByte(')')
 	return builder.String()

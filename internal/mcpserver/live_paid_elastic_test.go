@@ -322,6 +322,13 @@ func TestLivePaidIssue5MCPWorkflow(t *testing.T) {
 		}
 	}()
 
+	// GEMCP_TEST_LIVE_SPEND_CONFIRM is the operator's consent to this spend. The
+	// server still needs it recorded as an Owner approval of the exact digest.
+	if _, err := experiments.OwnerApproveProposal(liveCtx, tenant.ID, "live-paid-operator", project.PublicID.String(), prepared.Proposal.ID, experiment.OwnerSubmitPreparedInput{
+		ConfirmationDigest: prepared.Proposal.ConfirmationDigest, Confirmed: true,
+	}); err != nil {
+		t.Fatalf("record the Owner approval: %v", err)
+	}
 	submittedResult := callIssue5Tool(t, liveCtx, session, "submit_prepared_experiment", map[string]any{
 		"proposal_id": prepared.Proposal.ID, "confirmation_digest": prepared.Proposal.ConfirmationDigest,
 	})

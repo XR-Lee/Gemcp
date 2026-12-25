@@ -47,6 +47,8 @@ type Project struct {
 	TerminationGraceSeconds int `json:"termination_grace_seconds,omitempty"`
 	// Timezone holds the value of the "timezone" field.
 	Timezone string `json:"timezone,omitempty"`
+	// ApprovalMode holds the value of the "approval_mode" field.
+	ApprovalMode project.ApprovalMode `json:"approval_mode,omitempty"`
 	// Edges holds the relations/edges for other nodes in the graph.
 	// The values are being populated by the ProjectQuery when eager-loading is set.
 	Edges        ProjectEdges `json:"edges"`
@@ -344,7 +346,7 @@ func (*Project) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case project.FieldID, project.FieldTenantID, project.FieldMonthlyBudgetMilli, project.FieldMaxExperimentMilli, project.FieldMaxConcurrency, project.FieldMaxRuntimeSeconds, project.FieldTimeoutExtensionSeconds, project.FieldTerminationGraceSeconds:
 			values[i] = new(sql.NullInt64)
-		case project.FieldName, project.FieldSlug, project.FieldStatus, project.FieldTimezone:
+		case project.FieldName, project.FieldSlug, project.FieldStatus, project.FieldTimezone, project.FieldApprovalMode:
 			values[i] = new(sql.NullString)
 		case project.FieldCreatedAt, project.FieldUpdatedAt:
 			values[i] = new(sql.NullTime)
@@ -454,6 +456,12 @@ func (_m *Project) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field timezone", values[i])
 			} else if value.Valid {
 				_m.Timezone = value.String
+			}
+		case project.FieldApprovalMode:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field approval_mode", values[i])
+			} else if value.Valid {
+				_m.ApprovalMode = project.ApprovalMode(value.String)
 			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
@@ -657,6 +665,9 @@ func (_m *Project) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("timezone=")
 	builder.WriteString(_m.Timezone)
+	builder.WriteString(", ")
+	builder.WriteString("approval_mode=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ApprovalMode))
 	builder.WriteByte(')')
 	return builder.String()
 }

@@ -5,21 +5,28 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 
 	"entgo.io/ent/dialect"
+	"github.com/XR-Lee/Gemcp/ent"
 	"github.com/XR-Lee/Gemcp/ent/enttest"
 	"github.com/XR-Lee/Gemcp/internal/agentauth"
+	"github.com/XR-Lee/Gemcp/internal/auth"
 	"github.com/XR-Lee/Gemcp/internal/datasetcatalog"
 	"github.com/XR-Lee/Gemcp/internal/environmentcatalog"
 	"github.com/XR-Lee/Gemcp/internal/execution"
 	"github.com/XR-Lee/Gemcp/internal/experiment"
+	"github.com/XR-Lee/Gemcp/internal/httpapi"
 	"github.com/XR-Lee/Gemcp/internal/provider"
 	gitrepository "github.com/XR-Lee/Gemcp/internal/repository"
 	"github.com/XR-Lee/Gemcp/internal/secrets"
+	"github.com/gin-gonic/gin"
 	_ "github.com/mattn/go-sqlite3"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -183,9 +190,37 @@ func TestIssue5PublicElasticMCPWorkflow(t *testing.T) {
 		t.Fatalf("prepared Public Elastic proposal = %+v", prepared)
 	}
 
-	submittedResult := callIssue5Tool(t, ctx, session, "submit_prepared_experiment", map[string]any{
+	submitArguments := map[string]any{
 		"proposal_id": prepared.Proposal.ID, "confirmation_digest": prepared.Proposal.ConfirmationDigest,
-	})
+	}
+	if !prepared.Proposal.RequiresOwnerApproval {
+		t.Fatalf("prepared Public Elastic proposal does not say it needs an Owner approval: %+v", prepared.Proposal)
+	}
+	assertApprovalRequired(t, ctx, session, "submit_prepared_experiment", submitArguments)
+	if count, err := client.Experiment.Query().Count(ctx); err != nil || count != 0 {
+		t.Fatalf("an unapproved Agent submission created %d Experiments, %v", count, err)
+	}
+
+	// The Agent Token does not open the Owner's approval route either.
+	console := issue5OwnerConsole(client, box, experiments)
+	approve := func(credentials http.Header) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodPost, "/projects/"+project.PublicID.String()+"/experiment-proposals/"+prepared.Proposal.ID+"/approve",
+			strings.NewReader(`{"confirmation_digest":"`+prepared.Proposal.ConfirmationDigest+`","confirmed":true}`))
+		request.Header = credentials
+		request.Header.Set("Content-Type", "application/json")
+		response := httptest.NewRecorder()
+		console.ServeHTTP(response, request)
+		return response
+	}
+	if response := approve(http.Header{"Authorization": {"Bearer " + rawToken}}); response.Code != http.StatusUnauthorized {
+		t.Fatalf("Agent approval status=%d body=%s", response.Code, response.Body.String())
+	}
+	assertApprovalRequired(t, ctx, session, "submit_prepared_experiment", submitArguments)
+
+	if response := approve(issue5OwnerLogin(t, client, console, tenant.ID)); response.Code != http.StatusOK {
+		t.Fatalf("Owner approval status=%d body=%s", response.Code, response.Body.String())
+	}
+	submittedResult := callIssue5Tool(t, ctx, session, "submit_prepared_experiment", submitArguments)
 	var submitted experiment.SubmitPreparedResult
 	decodeStructured(t, submittedResult.StructuredContent, &submitted)
 	if submitted.Experiment.State != "queued" || submitted.Experiment.ExecutionContext.Backend != "autodl_elastic" {
@@ -210,6 +245,62 @@ func callIssue5Tool(t *testing.T, ctx context.Context, session *mcp.ClientSessio
 		t.Fatalf("%s = %+v, %v", name, result, err)
 	}
 	return result
+}
+
+// issue5OwnerConsole serves the approval route behind the real Owner session
+// check, as the server does.
+func issue5OwnerConsole(client *ent.Client, box *secrets.Box, experiments *experiment.Service) http.Handler {
+	gin.SetMode(gin.TestMode)
+	sessions := httpapi.NewAuthHandlers(auth.NewService(client, box, time.Hour), true)
+	router := gin.New()
+	router.POST("/login", sessions.Login)
+	protected := router.Group("", sessions.RequireSession())
+	protected.POST("/projects/:id/experiment-proposals/:proposalID/approve", httpapi.NewExperimentHandlers(experiments).ApproveProposal)
+	return router
+}
+
+// issue5OwnerLogin creates an Owner and returns the headers of their session.
+func issue5OwnerLogin(t *testing.T, client *ent.Client, console http.Handler, tenantID int) http.Header {
+	t.Helper()
+	const password = "correct horse battery staple"
+	passwordHash, err := auth.HashPassword(password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.User.Create().SetTenantID(tenantID).SetEmail("owner@example.com").SetPasswordHash(passwordHash).Save(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(http.MethodPost, "/login", strings.NewReader(`{"email":"owner@example.com","password":"`+password+`"}`))
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	console.ServeHTTP(response, request)
+	var login struct {
+		Data struct {
+			CSRFToken string `json:"csrf_token"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &login); err != nil || response.Code != http.StatusOK || login.Data.CSRFToken == "" {
+		t.Fatalf("Owner login status=%d error=%v", response.Code, err)
+	}
+	session := http.Header{"X-Csrf-Token": {login.Data.CSRFToken}}
+	for _, cookie := range response.Result().Cookies() {
+		session.Add("Cookie", cookie.Name+"="+cookie.Value)
+	}
+	return session
+}
+
+// assertApprovalRequired calls a tool as the Agent and expects the stable
+// approval_required refusal instead of a result.
+func assertApprovalRequired(t *testing.T, ctx context.Context, session *mcp.ClientSession, name string, arguments map[string]any) {
+	t.Helper()
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: name, Arguments: arguments})
+	if err != nil {
+		t.Fatalf("%s error = %v", name, err)
+	}
+	encoded, _ := json.Marshal(result.Content)
+	if !result.IsError || !strings.Contains(string(encoded), "approval_required") {
+		t.Fatalf("%s without an Owner approval = %s, want approval_required", name, encoded)
+	}
 }
 
 func issue5ProposalArchive(t *testing.T) []byte {

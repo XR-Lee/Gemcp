@@ -13,6 +13,7 @@ import (
 	entexperiment "github.com/XR-Lee/Gemcp/ent/experiment"
 	"github.com/XR-Lee/Gemcp/ent/experimentproposal"
 	"github.com/XR-Lee/Gemcp/ent/project"
+	"github.com/XR-Lee/Gemcp/ent/resourceprofile"
 	"github.com/XR-Lee/Gemcp/internal/agentauth"
 	"github.com/google/uuid"
 )
@@ -80,6 +81,12 @@ type ProposalActivityView struct {
 	CreatedAt           time.Time         `json:"created_at"`
 	UpdatedAt           time.Time         `json:"updated_at"`
 	ExpiresAt           time.Time         `json:"expires_at"`
+	// While RequiresOwnerApproval is true and the approval fields are empty, an
+	// Agent cannot submit this proposal.
+	RequiresOwnerApproval bool       `json:"requires_owner_approval"`
+	ApprovedBy            string     `json:"approved_by,omitempty"`
+	ApprovedAt            *time.Time `json:"approved_at,omitempty"`
+	ApprovalChannel       string     `json:"approval_channel,omitempty"`
 }
 
 type OperationsFeed struct {
@@ -229,6 +236,10 @@ func (s *Service) OwnerOperations(ctx context.Context, tenantID int, projectID s
 			RepositoryURL:    snapshotString(proposal.RepositorySnapshot, "ssh_url"),
 			WorkingDirectory: snapshotString(proposal.EnvironmentSnapshot, "working_directory"),
 			CreatedAt:        proposal.CreatedAt, UpdatedAt: proposal.UpdatedAt, ExpiresAt: proposal.ExpiresAt,
+		}
+		view.RequiresOwnerApproval = ownerApprovalRequired(projectRecord, resourceprofile.Backend(view.Backend))
+		if proposalApproved(proposal) {
+			view.ApprovedBy, view.ApprovedAt, view.ApprovalChannel = proposal.ApprovedBy, proposal.ApprovedAt, approvalChannel(proposal)
 		}
 		if deps, ok := proposal.EnvironmentSnapshot["install_dependencies"].(map[string]any); ok {
 			view.InstallDependencies = true

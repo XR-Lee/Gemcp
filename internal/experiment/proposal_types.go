@@ -24,7 +24,11 @@ var (
 	ErrProposalExpired      = errors.New("experiment proposal expired")
 	ErrProposalChanged      = errors.New("experiment proposal changed after confirmation")
 	ErrProposalBlocked      = errors.New("experiment proposal preflight did not pass")
+	ErrProposalSubmitted    = errors.New("experiment proposal was already submitted")
 	ErrConfirmationRequired = errors.New("review and explicitly confirm the immutable experiment proposal")
+	// ErrApprovalRequired means the proposal needs an Owner approval and has
+	// none. No Experiment or budget reservation was created.
+	ErrApprovalRequired = errors.New("approval_required: an Owner must approve this exact confirmation digest in the Gemcp console first; nothing was submitted. Ask the Owner, then repeat the same submit_prepared_experiment call")
 )
 
 // DigestMismatchError means the caller sent a digest that is not the one
@@ -165,6 +169,7 @@ type PreparedProposal struct {
 	ProjectID               string               `json:"project_id"`
 	Eligible                bool                 `json:"eligible"`
 	RequiresConfirmation    bool                 `json:"requires_confirmation"`
+	RequiresOwnerApproval   bool                 `json:"requires_owner_approval" jsonschema:"when true, submit_prepared_experiment is refused until an Owner approves this digest in the Gemcp console"`
 	Repository              ProposalRepository   `json:"repository"`
 	Execution               ProposalExecution    `json:"execution"`
 	Resource                ProposalResource     `json:"resource"`

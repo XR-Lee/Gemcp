@@ -1,3 +1,5 @@
+import { ownerApprovalRule } from './ownerApprovalRule'
+
 export type HandshakeNodeTarget = {
   label: string
   user: string
@@ -82,6 +84,7 @@ export function agentNodeHandshakePrompt(input: AgentNodeHandshakePromptInput): 
       `## 3. 开训`,
       `调用 get_next_actions。prepare_experiment 传入 argv 和可选的远端绝对 cwd。不要传 image。仓库可选。`,
       `Project 预算只是费用上限，不是逐次授权。prepare_experiment 返回后，原样向 Owner 展示不可变提案和精确 confirmation digest，并等待 Owner 对这个 digest 明确确认；确认前绝不能调用 submit_prepared_experiment。`,
+      ownerApprovalRule('zh'),
       `提交后只用 get_experiment 看 state、log_tail 和可选 metrics。不要为了看日志再 SSH。终态后 close_run。`,
       ``,
       `完成标准：MCP 已开通、节点在 get_project_options 里可见（如需），且 Owner 已确认精确 digest 的运行已提交并在监控。`,
@@ -141,6 +144,7 @@ export function agentNodeHandshakePrompt(input: AgentNodeHandshakePromptInput): 
     `## 3. Start training`,
     `Call get_next_actions. prepare_experiment with argv and an optional absolute remote cwd. Omit image. Repository is optional.`,
     `The Project budget is a spending limit, not per-run approval. After prepare_experiment returns, show the Owner the immutable proposal and exact confirmation digest, then wait for the Owner to explicitly confirm that digest. Never call submit_prepared_experiment before that confirmation.`,
+    ownerApprovalRule('en'),
     `After submit, monitor only with get_experiment (state, log_tail, optional metrics). Do not SSH again for logs. Then close_run.`,
     ``,
     `Done when MCP is enabled, the node is visible in get_project_options if needed, and the run whose exact digest the Owner confirmed is submitted and being monitored.`,

@@ -209,6 +209,7 @@ type ProjectPolicy struct {
 	TimeoutExtensionSeconds int    `json:"timeout_extension_seconds"`
 	TerminationGraceSeconds int    `json:"termination_grace_seconds"`
 	Timezone                string `json:"timezone"`
+	ApprovalMode            string `json:"approval_mode" jsonschema:"agent_relay: only metered backends need an Owner approval before submission; owner_required: every backend does"`
 }
 
 type RepositoryOption struct {

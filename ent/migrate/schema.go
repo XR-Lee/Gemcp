@@ -813,6 +813,10 @@ var (
 		{Name: "confirmation_digest", Type: field.TypeString, Size: 80},
 		{Name: "expires_at", Type: field.TypeTime},
 		{Name: "submitted_at", Type: field.TypeTime, Nullable: true},
+		{Name: "approved_by", Type: field.TypeString, Nullable: true, Size: 120},
+		{Name: "approved_at", Type: field.TypeTime, Nullable: true},
+		{Name: "approved_digest", Type: field.TypeString, Nullable: true, Size: 80},
+		{Name: "approval_channel", Type: field.TypeEnum, Nullable: true, Enums: []string{"console"}},
 		{Name: "agent_token_id", Type: field.TypeInt, Nullable: true},
 		{Name: "environment_id", Type: field.TypeInt},
 		{Name: "experiment_id", Type: field.TypeInt, Unique: true, Nullable: true},
@@ -829,43 +833,43 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "experiment_proposals_agent_tokens_experiment_proposals",
-				Columns:    []*schema.Column{ExperimentProposalsColumns[23]},
+				Columns:    []*schema.Column{ExperimentProposalsColumns[27]},
 				RefColumns: []*schema.Column{AgentTokensColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "experiment_proposals_environments_experiment_proposals",
-				Columns:    []*schema.Column{ExperimentProposalsColumns[24]},
+				Columns:    []*schema.Column{ExperimentProposalsColumns[28]},
 				RefColumns: []*schema.Column{EnvironmentsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "experiment_proposals_experiments_proposal",
-				Columns:    []*schema.Column{ExperimentProposalsColumns[25]},
+				Columns:    []*schema.Column{ExperimentProposalsColumns[29]},
 				RefColumns: []*schema.Column{ExperimentsColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "experiment_proposals_projects_experiment_proposals",
-				Columns:    []*schema.Column{ExperimentProposalsColumns[26]},
+				Columns:    []*schema.Column{ExperimentProposalsColumns[30]},
 				RefColumns: []*schema.Column{ProjectsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "experiment_proposals_repositories_experiment_proposals",
-				Columns:    []*schema.Column{ExperimentProposalsColumns[27]},
+				Columns:    []*schema.Column{ExperimentProposalsColumns[31]},
 				RefColumns: []*schema.Column{RepositoriesColumns[0]},
 				OnDelete:   schema.SetNull,
 			},
 			{
 				Symbol:     "experiment_proposals_resource_profiles_experiment_proposals",
-				Columns:    []*schema.Column{ExperimentProposalsColumns[28]},
+				Columns:    []*schema.Column{ExperimentProposalsColumns[32]},
 				RefColumns: []*schema.Column{ResourceProfilesColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
 			{
 				Symbol:     "experiment_proposals_tenants_experiment_proposals",
-				Columns:    []*schema.Column{ExperimentProposalsColumns[29]},
+				Columns:    []*schema.Column{ExperimentProposalsColumns[33]},
 				RefColumns: []*schema.Column{TenantsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -874,12 +878,12 @@ var (
 			{
 				Name:    "experimentproposal_project_id_created_at",
 				Unique:  false,
-				Columns: []*schema.Column{ExperimentProposalsColumns[26], ExperimentProposalsColumns[2]},
+				Columns: []*schema.Column{ExperimentProposalsColumns[30], ExperimentProposalsColumns[2]},
 			},
 			{
 				Name:    "experimentproposal_agent_token_id_status_expires_at",
 				Unique:  false,
-				Columns: []*schema.Column{ExperimentProposalsColumns[23], ExperimentProposalsColumns[4], ExperimentProposalsColumns[21]},
+				Columns: []*schema.Column{ExperimentProposalsColumns[27], ExperimentProposalsColumns[4], ExperimentProposalsColumns[21]},
 			},
 		},
 	}
@@ -1472,6 +1476,7 @@ var (
 		{Name: "timeout_extension_seconds", Type: field.TypeInt, Default: 3600},
 		{Name: "termination_grace_seconds", Type: field.TypeInt, Default: 60},
 		{Name: "timezone", Type: field.TypeString, Size: 64, Default: "Asia/Shanghai"},
+		{Name: "approval_mode", Type: field.TypeEnum, Enums: []string{"agent_relay", "owner_required"}, Default: "agent_relay"},
 		{Name: "tenant_id", Type: field.TypeInt},
 	}
 	// ProjectsTable holds the schema information for the "projects" table.
@@ -1482,7 +1487,7 @@ var (
 		ForeignKeys: []*schema.ForeignKey{
 			{
 				Symbol:     "projects_tenants_projects",
-				Columns:    []*schema.Column{ProjectsColumns[14]},
+				Columns:    []*schema.Column{ProjectsColumns[15]},
 				RefColumns: []*schema.Column{TenantsColumns[0]},
 				OnDelete:   schema.NoAction,
 			},
@@ -1491,7 +1496,7 @@ var (
 			{
 				Name:    "project_tenant_id_slug",
 				Unique:  true,
-				Columns: []*schema.Column{ProjectsColumns[14], ProjectsColumns[5]},
+				Columns: []*schema.Column{ProjectsColumns[15], ProjectsColumns[5]},
 			},
 		},
 	}

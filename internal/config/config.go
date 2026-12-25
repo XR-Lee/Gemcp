@@ -80,14 +80,18 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	publicURL := developmentPublicURL(environment, strings.TrimRight(strings.TrimSpace(os.Getenv("GEMCP_PUBLIC_URL")), "/"))
 	// Owner password is a local-dev nuisance switch only. Production and any
-	// misspelled environment keep the check even if the flag is set.
+	// misspelled environment keep the check even if the flag is set. So does an
+	// HTTPS public origin: it can run paid AutoDL work, and an Agent that knows
+	// the Owner's email could otherwise log in and approve its own proposal.
 	skipPassword := false
 	if localDevelopment {
 		skipPassword, err = boolOrDefault("GEMCP_DEV_SKIP_PASSWORD", true)
 		if err != nil {
 			return Config{}, err
 		}
+		skipPassword = skipPassword && !HTTPSPublicOrigin(publicURL)
 	}
 	globalConcurrency, err := intOrDefault("GEMCP_GLOBAL_CONCURRENCY", 1)
 	if err != nil {
@@ -156,7 +160,7 @@ func Load() (Config, error) {
 		BootstrapToken:           strings.TrimSpace(os.Getenv("GEMCP_BOOTSTRAP_TOKEN")),
 		AutoMigrate:              autoMigrate,
 		SecureCookies:            secureCookies,
-		PublicURL:                developmentPublicURL(environment, strings.TrimRight(strings.TrimSpace(os.Getenv("GEMCP_PUBLIC_URL")), "/")),
+		PublicURL:                publicURL,
 		SelfHostedEnabled:        selfHostedEnabled,
 		SSHCloudEnabled:          sshCloudEnabled,
 		LocalProcessEnabled:      localProcessEnabled,

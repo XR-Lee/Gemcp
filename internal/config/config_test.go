@@ -86,6 +86,27 @@ func TestProductionIgnoresDevSkipPassword(t *testing.T) {
 	}
 }
 
+func TestHTTPSPublicOriginKeepsTheOwnerPassword(t *testing.T) {
+	t.Setenv("GEMCP_ENV", "development")
+	t.Setenv("GEMCP_DEV_SKIP_PASSWORD", "true")
+	for publicURL, want := range map[string]bool{
+		"":                           true,
+		"http://127.0.0.1:8080":      true,
+		"https://gemcp.example.com":  false,
+		"https://gemcp.example.com/": false,
+		"https://127.0.0.1:8443":     false,
+	} {
+		t.Setenv("GEMCP_PUBLIC_URL", publicURL)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.SkipPassword != want {
+			t.Errorf("GEMCP_PUBLIC_URL=%q SkipPassword = %t, want %t", publicURL, cfg.SkipPassword, want)
+		}
+	}
+}
+
 func TestLoadRejectsExamplePlaceholders(t *testing.T) {
 	t.Setenv("GEMCP_MASTER_KEY", "generate-with-gemcp-keygen")
 	if _, err := Load(); err == nil {

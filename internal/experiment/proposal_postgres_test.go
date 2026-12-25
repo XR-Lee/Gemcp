@@ -2,11 +2,14 @@ package experiment
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/XR-Lee/Gemcp/ent/auditevent"
 	"github.com/XR-Lee/Gemcp/ent/budgetentry"
 	entexperiment "github.com/XR-Lee/Gemcp/ent/experiment"
 	"github.com/XR-Lee/Gemcp/ent/experimentproposal"
@@ -90,21 +93,50 @@ func TestPreparedConcurrentSubmissionCreatesOnePostgresExperiment(t *testing.T) 
 		result SubmitPreparedResult
 		err    error
 	}
-	responses := make(chan response, 2)
-	var wait sync.WaitGroup
-	for range 2 {
-		wait.Add(1)
-		go func() {
-			defer wait.Done()
-			result, err := service.SubmitPrepared(ctx, principal, input)
-			responses <- response{result: result, err: err}
-		}()
+	submitTwice := func() []response {
+		responses := make([]response, 2)
+		var wait sync.WaitGroup
+		for index := range responses {
+			wait.Go(func() {
+				responses[index].result, responses[index].err = service.SubmitPrepared(ctx, principal, input)
+			})
+		}
+		wait.Wait()
+		return responses
 	}
-	wait.Wait()
-	close(responses)
+	for _, response := range submitTwice() {
+		if !errors.Is(response.err, ErrApprovalRequired) {
+			t.Fatalf("concurrent unapproved SubmitPrepared() = %+v, %v", response.result, response.err)
+		}
+	}
+	if count, _ := client.Experiment.Query().Where(entexperiment.ProjectIDEQ(projectRecord.ID)).Count(ctx); count != 0 {
+		t.Fatalf("unapproved Experiment count = %d", count)
+	}
+
+	// Two Owners approve at once. One approval is stored and both see it.
+	approvals := make([]ProposalApproval, 2)
+	approvalErrors := make([]error, 2)
+	var approving sync.WaitGroup
+	for index := range approvals {
+		approving.Go(func() {
+			approvals[index], approvalErrors[index] = service.OwnerApproveProposal(ctx, tenant.ID, fmt.Sprintf("owner-%d", index), projectRecord.PublicID.String(), prepared.Proposal.ID,
+				OwnerSubmitPreparedInput{ConfirmationDigest: prepared.Proposal.ConfirmationDigest, Confirmed: true})
+		})
+	}
+	approving.Wait()
+	if err := errors.Join(approvalErrors...); err != nil {
+		t.Fatalf("concurrent OwnerApproveProposal() error = %v", err)
+	}
+	if approvals[0].ApprovedBy == "" || approvals[0].ApprovedBy != approvals[1].ApprovedBy || !approvals[0].ApprovedAt.Equal(approvals[1].ApprovedAt) {
+		t.Fatalf("concurrent approvals = %+v", approvals)
+	}
+	if count, _ := client.AuditEvent.Query().Where(auditevent.ActionEQ("experiment.proposal_approved"), auditevent.TargetIDEQ(prepared.Proposal.ID)).Count(ctx); count != 1 {
+		t.Fatalf("approval audit count = %d", count)
+	}
+
 	ids := map[string]bool{}
 	idempotent := 0
-	for response := range responses {
+	for _, response := range submitTwice() {
 		if response.err != nil {
 			t.Fatalf("concurrent SubmitPrepared() error = %v", response.err)
 		}

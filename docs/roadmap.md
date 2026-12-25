@@ -166,6 +166,10 @@ Let a `configure` Agent finish Public Elastic setup without an Owner-baked image
 
 Owner and Agent registration accept a GitHub HTTPS or SSH URL. Public repositories activate over anonymous HTTPS with no Deploy Key. Private repositories keep the read-only Deploy Key path, or a write-only HTTPS token when Deploy Keys are disabled. Owner confirmation shows digest-bound Graph origin, dataset, named workload, repository access, working directory, and dependency install. `prepare_experiment` resolves a reviewed `gemcp.yaml` workload into the same argv proposal, or a Project workload saved from a succeeded one-shot when that file is missing. Owners can prepare that same proposal from Evidence without an Agent Token and can save a succeeded one-shot as a named Project workload without writing git. Standing approvals, dataset snapshots, and build sessions remain later. The Agent path omits preliminary options, cost, UUID, full-SHA, reservation calculation, caller idempotency, and shell-command assembly from the common single-repository workflow.
 
+### On main after v0.20.0 - server-side Owner approval
+
+Store an Owner approval on the Experiment Proposal, bound to its exact digest, and refuse a paid submit without one. Let an Owner extend that rule to Self-hosted and Cloud SSH with the Project `approval_mode`. An approval notification, an approver credential that is not a full Owner login, and automation leases remain later.
+
 ## Further validation
 
 The following items still require the target environment or newly authorized paid resources:

@@ -39,10 +39,7 @@ func TestAgentActivityAndProposalFeed(t *testing.T) {
 	if _, err := service.ReportActivity(ctx, f.principal, ReportActivityInput{Phase: "monitoring"}); err == nil {
 		t.Fatal("monitoring activity without an Experiment was accepted")
 	}
-	submitted, err := f.service.Submit(ctx, f.principal, validSubmit(f, "activity-monitoring"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	submitted := submitPaid(t, f)
 	if _, err := service.ReportActivity(ctx, f.principal, ReportActivityInput{Phase: "monitoring", ExperimentID: submitted.Experiment.ID}); err != nil {
 		t.Fatalf("monitor owned Experiment: %v", err)
 	}

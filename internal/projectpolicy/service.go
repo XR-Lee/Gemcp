@@ -20,6 +20,9 @@ type UpdateInput struct {
 	MaxRuntimeSeconds       *int   `json:"max_runtime_seconds"`
 	TimeoutExtensionSeconds *int   `json:"timeout_extension_seconds"`
 	TerminationGraceSeconds *int   `json:"termination_grace_seconds"`
+	// ApprovalMode decides whether unmetered backends also need an Owner
+	// approval. No value turns the approval off for metered backends.
+	ApprovalMode *string `json:"approval_mode"`
 }
 
 type Service struct{ client *ent.Client }
@@ -28,8 +31,9 @@ func NewService(client *ent.Client) *Service { return &Service{client: client} }
 
 func (s *Service) Update(ctx context.Context, tenantID int, actorID, projectPublicID string, input UpdateInput) (*ent.Project, error) {
 	if input.MonthlyBudgetMilli == nil && input.MaxExperimentMilli == nil && input.MaxConcurrency == nil &&
-		input.MaxRuntimeSeconds == nil && input.TimeoutExtensionSeconds == nil && input.TerminationGraceSeconds == nil {
-		return nil, invalid("project policy update must include at least one limit")
+		input.MaxRuntimeSeconds == nil && input.TimeoutExtensionSeconds == nil && input.TerminationGraceSeconds == nil &&
+		input.ApprovalMode == nil {
+		return nil, invalid("project policy update must include at least one limit or approval_mode")
 	}
 	publicID, err := uuid.Parse(strings.TrimSpace(projectPublicID))
 	if err != nil {
@@ -73,7 +77,19 @@ func (s *Service) Update(ctx context.Context, tenantID int, actorID, projectPubl
 	if input.TerminationGraceSeconds != nil {
 		next.TerminationGraceSeconds = *input.TerminationGraceSeconds
 	}
-	if err := ValidateUpdate(current, next); err != nil {
+	approvalMode := record.ApprovalMode
+	if input.ApprovalMode != nil {
+		approvalMode = project.ApprovalMode(strings.TrimSpace(*input.ApprovalMode))
+		if project.ApprovalModeValidator(approvalMode) != nil {
+			return nil, invalid("approval_mode must be agent_relay or owner_required")
+		}
+	}
+	if approvalMode == record.ApprovalMode {
+		err = ValidateUpdate(current, next)
+	} else {
+		err = Validate(next)
+	}
+	if err != nil {
 		return nil, err
 	}
 	updated, err := record.Update().
@@ -83,6 +99,7 @@ func (s *Service) Update(ctx context.Context, tenantID int, actorID, projectPubl
 		SetMaxRuntimeSeconds(next.MaxRuntimeSeconds).
 		SetTimeoutExtensionSeconds(next.TimeoutExtensionSeconds).
 		SetTerminationGraceSeconds(next.TerminationGraceSeconds).
+		SetApprovalMode(approvalMode).
 		Save(ctx)
 	if err != nil {
 		return nil, err
@@ -98,6 +115,7 @@ func (s *Service) Update(ctx context.Context, tenantID int, actorID, projectPubl
 			"monthly_budget_milli": next.MonthlyBudgetMilli, "max_experiment_milli": next.MaxExperimentMilli,
 			"max_concurrency": next.MaxConcurrency, "max_runtime_seconds": next.MaxRuntimeSeconds,
 			"timeout_extension_seconds": next.TimeoutExtensionSeconds, "termination_grace_seconds": next.TerminationGraceSeconds,
+			"approval_mode": approvalMode,
 		}).Save(ctx); err != nil {
 		return nil, err
 	}

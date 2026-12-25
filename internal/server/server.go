@@ -201,6 +201,7 @@ func New(deps Dependencies) *http.Server {
 	protected.GET("/projects/:id/cost", experimentHandlers.Cost)
 	protected.GET("/projects/:id/operations", experimentHandlers.Operations)
 	protected.POST("/projects/:id/experiment-proposals", experimentHandlers.Prepare)
+	protected.POST("/projects/:id/experiment-proposals/:proposalID/approve", experimentHandlers.ApproveProposal)
 	protected.POST("/projects/:id/experiment-proposals/:proposalID/submit", experimentHandlers.SubmitPrepared)
 	protected.GET("/projects/:id/workloads", experimentHandlers.ListWorkloads)
 	protected.POST("/projects/:id/workloads/preview", experimentHandlers.PreviewWorkload)

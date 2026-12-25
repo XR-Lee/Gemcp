@@ -797,6 +797,8 @@ label small { color: #858e88; font-size: 10px; font-weight: 500; }
 .proposal-checks li[data-status='fail'] > span { color: #9a3f37; }
 .proposal-confirmation-check { min-height: 34px; display: flex; flex-direction: row; align-items: flex-start; gap: 9px; color: #38423c; font-size: 12px; line-height: 18px; }
 .proposal-confirmation-check input { width: 17px; height: 17px; min-height: 17px; flex: 0 0 17px; margin: 1px 0 0; padding: 0; accent-color: #2f765a; }
+.proposal-confirmation-actions { display: flex; flex-wrap: wrap; gap: 9px; }
+.proposal-confirmation-actions > button { flex: 1 1 220px; }
 .attach-prompt-label { display: grid; gap: 8px; }
 .attach-prompt-label span { color: #6d776f; font-size: 12px; }
 .attach-prompt {

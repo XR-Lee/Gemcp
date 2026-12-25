@@ -57,6 +57,7 @@ func TestRuntimeNotificationAndFinanceOperationsRequireOwner(t *testing.T) {
 	router.POST("/projects/:id/environments", NewEnvironmentHandlers(nil).Create)
 	router.DELETE("/projects/:id/environments/:environmentID", NewEnvironmentHandlers(nil).Remove)
 	router.POST("/projects/:id/experiment-proposals", NewExperimentHandlers(nil).Prepare)
+	router.POST("/projects/:id/experiment-proposals/:proposalID/approve", NewExperimentHandlers(nil).ApproveProposal)
 	router.POST("/projects/:id/experiment-proposals/:proposalID/submit", NewExperimentHandlers(nil).SubmitPrepared)
 	router.GET("/projects/:id/workloads", NewExperimentHandlers(nil).ListWorkloads)
 	router.POST("/projects/:id/workloads/preview", NewExperimentHandlers(nil).PreviewWorkload)
@@ -83,6 +84,7 @@ func TestRuntimeNotificationAndFinanceOperationsRequireOwner(t *testing.T) {
 		httptest.NewRequest(http.MethodPost, "/projects/project-id/environments", nil),
 		httptest.NewRequest(http.MethodDelete, "/projects/project-id/environments/environment-id", nil),
 		httptest.NewRequest(http.MethodPost, "/projects/project-id/experiment-proposals", nil),
+		httptest.NewRequest(http.MethodPost, "/projects/project-id/experiment-proposals/proposal-id/approve", nil),
 		httptest.NewRequest(http.MethodPost, "/projects/project-id/experiment-proposals/proposal-id/submit", nil),
 		httptest.NewRequest(http.MethodGet, "/projects/project-id/workloads", nil),
 		httptest.NewRequest(http.MethodPost, "/projects/project-id/workloads/preview", nil),

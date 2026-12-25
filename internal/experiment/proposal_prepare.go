@@ -1215,7 +1215,7 @@ func preparedProposal(resolved proposalResolved, digest string, createdAt time.T
 		}
 	}
 	return PreparedProposal{
-		ID: resolved.id.String(), ProjectID: resolved.project.PublicID.String(), Eligible: proposalChecksEligible(resolved.checks), RequiresConfirmation: true,
+		ID: resolved.id.String(), ProjectID: resolved.project.PublicID.String(), Eligible: proposalChecksEligible(resolved.checks), RequiresConfirmation: true, RequiresOwnerApproval: ownerApprovalRequired(resolved.project, resolved.profile.Backend),
 		Repository: repo,
 		Execution:  ProposalExecution{Mode: executioncmd.ModeArgv, Argv: append([]string(nil), resolved.execution.Argv...), DisplayCommand: executioncmd.DisplayArgv(resolved.execution.Argv)},
 		Resource: ProposalResource{

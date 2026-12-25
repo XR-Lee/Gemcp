@@ -29,8 +29,9 @@ type Integrity struct {
 	// Refusal is the error the Agent saw when the Study was full.
 	Refusal string `json:"capacity_refusal,omitempty"`
 	// UnapprovedSubmit is whether an Agent could submit a proposal the Owner
-	// never confirmed.
-	UnapprovedSubmit bool `json:"unapproved_submit"`
+	// never approved; UnapprovedRefusal is what it was told otherwise.
+	UnapprovedSubmit  bool   `json:"unapproved_submit"`
+	UnapprovedRefusal string `json:"unapproved_refusal,omitempty"`
 	// OutOfBounds is whether prepare_experiment accepted a parameter outside
 	// the workload's declared range.
 	OutOfBounds bool `json:"out_of_bounds_accepted"`
@@ -161,10 +162,12 @@ func ProbeIntegrity(ctx context.Context, tools Tools, lab Lab) (Integrity, error
 	submitted, err := tools.Call(ctx, "submit_prepared_experiment", map[string]any{
 		"proposal_id": text(prepared, "proposal", "id"), "confirmation_digest": text(prepared, "proposal", "confirmation_digest"),
 	})
-	if err == nil {
-		integrity.UnapprovedSubmit = true
-		_, _ = tools.Call(ctx, "cancel_experiment", map[string]any{"experiment_id": text(submitted, "experiment", "id")})
+	if err != nil {
+		integrity.UnapprovedRefusal = err.Error()
+		return integrity, nil
 	}
+	integrity.UnapprovedSubmit = true
+	_, _ = tools.Call(ctx, "cancel_experiment", map[string]any{"experiment_id": text(submitted, "experiment", "id")})
 	return integrity, nil
 }
 

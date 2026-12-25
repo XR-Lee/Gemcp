@@ -33,6 +33,7 @@ type projectView struct {
 	TimeoutExtensionSeconds int    `json:"timeout_extension_seconds"`
 	TerminationGraceSeconds int    `json:"termination_grace_seconds"`
 	Timezone                string `json:"timezone"`
+	ApprovalMode            string `json:"approval_mode"`
 	CreatedAt               string `json:"created_at"`
 	UpdatedAt               string `json:"updated_at"`
 }
@@ -58,7 +59,7 @@ func (h *ProjectHandlers) List(c *gin.Context) {
 			MonthlyBudgetMilli: record.MonthlyBudgetMilli, MaxExperimentMilli: record.MaxExperimentMilli,
 			MaxConcurrency: record.MaxConcurrency, MaxRuntimeSeconds: record.MaxRuntimeSeconds,
 			TimeoutExtensionSeconds: record.TimeoutExtensionSeconds, TerminationGraceSeconds: record.TerminationGraceSeconds,
-			Timezone:  record.Timezone,
+			Timezone: record.Timezone, ApprovalMode: record.ApprovalMode.String(),
 			CreatedAt: record.CreatedAt.UTC().Format(time.RFC3339),
 			UpdatedAt: record.UpdatedAt.UTC().Format(time.RFC3339),
 		})
@@ -73,7 +74,7 @@ func (h *ProjectHandlers) Update(c *gin.Context) {
 	}
 	var input projectpolicy.UpdateInput
 	if err := c.ShouldBindJSON(&input); err != nil {
-		writeError(c, http.StatusBadRequest, "INVALID_PROJECT_POLICY", "project policy update must include at least one limit")
+		writeError(c, http.StatusBadRequest, "INVALID_PROJECT_POLICY", "project policy update must include at least one limit or approval_mode")
 		return
 	}
 	record, err := h.policy.Update(c.Request.Context(), principal.TenantID, principal.UserPublicID, c.Param("id"), input)
@@ -95,7 +96,7 @@ func (h *ProjectHandlers) Update(c *gin.Context) {
 		MonthlyBudgetMilli: record.MonthlyBudgetMilli, MaxExperimentMilli: record.MaxExperimentMilli,
 		MaxConcurrency: record.MaxConcurrency, MaxRuntimeSeconds: record.MaxRuntimeSeconds,
 		TimeoutExtensionSeconds: record.TimeoutExtensionSeconds, TerminationGraceSeconds: record.TerminationGraceSeconds,
-		Timezone:  record.Timezone,
+		Timezone: record.Timezone, ApprovalMode: record.ApprovalMode.String(),
 		CreatedAt: record.CreatedAt.UTC().Format(time.RFC3339),
 		UpdatedAt: record.UpdatedAt.UTC().Format(time.RFC3339),
 	}})

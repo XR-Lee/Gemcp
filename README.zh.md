@@ -4,7 +4,7 @@
 
 编码 Agent 能写出一个像样的实验，也能在你睡觉的时候烧掉你的预算和 GPU 配额。
 
-**Gemcp 就是这笔钱前面的那道闸。** Agent 只能*准备*一次运行。你确认一条精确 digest —— 仓库、完整 commit、argv、后端、最坏情况人民币 —— 之后才会预留预算。然后 Gemcp 负责调度，并把结果写回研究 Graph 作为证据。
+**Gemcp 就是这笔钱前面的那道闸。** Agent 可以*准备*一次付费运行，但不能自己启动它。你要在控制台里批准一条精确 digest —— 仓库、完整 commit、argv、后端、最坏情况人民币。在你批准之前，服务端会拒绝 Agent 的提交，也不会预留预算。批准之后，Gemcp 负责调度，并把结果写回研究 Graph 作为证据。
 
 > **这份 README 给人读。**
 > 在本仓库里改代码的 Agent：看 [AGENTS.md](AGENTS.md)。
@@ -17,14 +17,14 @@
         │
 Agent 零成本准备提案          (prepare_experiment)
         │
-你确认精确 digest
+你批准精确 digest             (控制台的 Evidence)
         │
 Agent 提交一次                (submit_prepared_experiment)
         │
 Gemcp 写入 run，再用 close_run 写回 result
 ```
 
-在 Graph 上记一个节点 **不会** 启动机器。`submit` 权限只是技术能力，不是空白支票。
+在 Graph 上记一个节点 **不会** 启动机器。`submit` 权限只是技术能力，不是空白支票。服务端在各个后端上具体强制什么，见[一次付费运行怎么走](#一次付费运行怎么走)。
 
 <p align="center">
   <img src="docs/images/readme-graph.png" alt="研究 Graph：问题、假设、计划、运行结果和观察，按证据时间排列" width="960" />
@@ -36,7 +36,7 @@ Provider Token、节点凭据和审计留在单独的 **Lab** 层。Agent 拿不
 ## 你能用来做什么
 
 - **先看科学问题** — 控制台从 Study 和 Graph 开始，而不是从 GPU 库存开始。
-- **人确认后再花钱** — Agent 只能 *准备* 一次运行。你确认精确 digest 之后，才会预留预算。
+- **你批准后才花钱** — Agent 可以 *准备* 一次付费运行，但在你从控制台批准那条精确 digest 之前，服务端会拒绝提交，也不会预留预算。
 - **在研究仓库里开 MCP** — 支持 Cursor、Claude Code、Codex、OpenCode、Grok、Pi。在那个目录启用 Gemcp，不要开成全局 MCP。
 - **四条算力路径** — 本地 CPU（不需要 NVIDIA）、Cloud SSH、自建 Docker GPU、或 AutoDL。它们不会悄悄互相 fallback。
 - **一套用词** — Study、hypothesis、run、result。控制台、MCP 和 [Graph 契约](docs/graph-contract.md) 用同一套词。
@@ -73,7 +73,7 @@ Provider Token、节点凭据和审计留在单独的 **Lab** 层。Agent 拿不
 1. 登录后打开 **Lab → Agent**。
 2. 创建一次性 **MCP setup link**（如果还要 Cloud SSH，用 Handshake prompt）。只发给目标 Agent，并且让它在研究仓库目录里启用。
 3. 让 Agent 自己完成注册。不要把长期 Token 贴进聊天。
-4. 任何付费运行之前，Agent 必须把提案亮给你看（仓库、commit、命令、资源、最坏情况人民币、confirmation digest）。你确认这个精确 digest —— 在 Evidence 里确认，或明确授权 Agent 提交它。
+4. 任何付费运行之前，Agent 必须把提案亮给你看（仓库、commit、命令、资源、最坏情况人民币、confirmation digest）。你在 **Evidence（证据）** 里批准这个精确 digest：**确认并启动** 会直接运行，**仅批准，由 Agent 提交** 则让 Agent 去提交。在聊天里说同意，不算批准付费运行。
 
 有 Token 之后，Cursor 项目配置（`.cursor/mcp.json`）：
 
@@ -93,11 +93,20 @@ Provider Token、节点凭据和审计留在单独的 **Lab** 层。Agent 拿不
 
 生产环境用 `https://<gemcp-host>/mcp`。各客户端完整片段：[Owner MCP 指南](guides/owner-mcp.md)。工具列表：[MCP 客户端](docs/mcp.md)。
 
-`submit` 权限只是技术能力，不是空白支票。每条准备好的提案，仍然要你确认那条 digest。
+`submit` 权限只是技术能力，不是空白支票。付费提案仍然要你批准它的 digest，而且只有控制台能批准。
 
 ## 一次付费运行怎么走
 
-本页开头那张流程图是服务端强制的，不是提示词里的一句请求。`submit_experiment` 是旧的 Advanced 兼容路径，有活跃 Study 时会被拒绝。花钱规则、合法边、`close_run` 能写什么：[Graph 契约](docs/graph-contract.md)。
+在付费的 AutoDL 后端上，你的批准由服务端强制，不是提示词里的一句请求：
+
+- 在 Owner 从控制台批准该提案的精确 digest 之前，`submit_prepared_experiment` 一律返回 `approval_required`。这时没有 Experiment，也没有预留预算。
+- 一次批准只对应一个提案和一条 digest，提案过期（准备好之后两小时）就失效。提案变了，就要重新批准。Gemcp 会记录是谁、在什么时候批准的。
+- Agent 不能批准自己的运行。没有任何 MCP 工具能批准，批准接口不接受 Agent Token，聊天里的回复也不算。
+- `submit_experiment` 是旧的 Advanced 兼容路径，没有提案可以批准，所以付费后端会拒绝它。有活跃 Study 时它同样会被拒绝。
+
+自建节点、Cloud SSH 和本地 CPU 的运行不计费。默认情况下，服务端允许 Agent 自己提交这些运行，“等你同意”只是写给 Agent 的要求。如果这些运行也要由服务端强制你的批准，把 **Lab → Project → Owner 批准** 设为 **必须由 Owner 批准**。
+
+花钱规则、合法边、`close_run` 能写什么：[Graph 契约](docs/graph-contract.md)。
 
 ## 活跑在哪
 
@@ -178,6 +187,8 @@ make frontend-e2e
 ## 安全
 
 仓库里不要放真实的 AutoDL、SMTP、Git、Runner、Agent setup、Node setup 或实验密钥。Provider、SMTP 和 Git 私钥静态加密。Agent / Node 的 setup code 和长期 Token 只存 HMAC 摘要。AutoDL Runner Token 按 Attempt 作用域发放，不会进用户命令环境。自建作业容器拿不到任何 Gemcp 凭据。
+
+付费运行靠 Owner 的控制台登录来批准。不要让 Agent 接触这个登录，也不要让它接触存有 Owner 密码的 `.env`。
 
 ## 许可证
 

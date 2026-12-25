@@ -42,6 +42,7 @@ func TestPreparedExperimentQueuesWhenSchedulerDispatchIsDisabled(t *testing.T) {
 		t.Fatalf("scheduler check = %+v", schedulerCheck)
 	}
 
+	approveProposal(t, service, f.principal, prepared.Proposal)
 	submitted, err := service.SubmitPrepared(context.Background(), f.principal, SubmitPreparedInput{
 		ProposalID: prepared.Proposal.ID, ConfirmationDigest: prepared.Proposal.ConfirmationDigest,
 	})

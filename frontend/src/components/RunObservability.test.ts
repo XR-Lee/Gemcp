@@ -36,7 +36,7 @@ const feed: OperationsFeed = {
     id: 'proposal-id', status: 'submitted', eligible: true, agent_label: 'training-agent', agent_token_prefix: 'gmc_test', repository_name: 'point-model', requested_ref: 'main', commit_sha: 'a'.repeat(40),
     display_command: 'python train.py', backend: 'autodl_private', environment_name: 'torch-cuda11.8', image: 'image-id', resource_profile_name: 'one-rtx-3090',
     gpu_models: ['NVIDIA GeForce RTX 3090'], gpu_num: 1, reserved_cost_milli: 1250, checks: [{ id: 'budget', status: 'pass', summary: 'Budget available' }],
-    confirmation_digest: `sha256:${'b'.repeat(64)}`, experiment_id: experiment.id, created_at: '2026-07-28T17:58:00Z', updated_at: '2026-07-28T18:00:00Z', expires_at: '2026-07-28T18:28:00Z',
+    confirmation_digest: `sha256:${'b'.repeat(64)}`, experiment_id: experiment.id, requires_owner_approval: true, created_at: '2026-07-28T17:58:00Z', updated_at: '2026-07-28T18:00:00Z', expires_at: '2026-07-28T18:28:00Z',
   }],
   generated_at: '2026-07-28T18:00:00Z',
 }
@@ -86,6 +86,27 @@ describe('run observability', () => {
     await wrapper.get('.proposal-confirm-button').trigger('click')
     expect(confirmProposal).toHaveBeenCalledWith(prepared.proposals[0])
     expect(wrapper.emitted('confirmProposal')?.[0]).toEqual([prepared.proposals[0]])
+  })
+
+  it('says whether an Agent can submit a prepared proposal yet', async () => {
+    const prepared = { ...feed.proposals[0], status: 'prepared', experiment_id: undefined }
+    const text = (proposal: OperationsFeed['proposals'][number]) =>
+      mount(RunActivityPanel, { props: { feed: { ...feed, proposals: [proposal] } } }).get('.proposal-card').text()
+
+    expect(text(prepared)).toContain('Owner confirmation is required for this exact digest.')
+
+    const approved = text({ ...prepared, approved_by: 'owner-id', approved_at: '2026-07-28T18:01:00Z', approval_channel: 'console' })
+    expect(approved).toContain('Approved')
+    expect(approved).toContain('The Agent can submit this exact digest until')
+    expect(approved).toContain('Confirm and start')
+
+    const unmetered = { ...prepared, backend: 'ssh_cloud', reserved_cost_milli: 0, requires_owner_approval: false }
+    expect(text(unmetered)).toContain('the Agent can submit this without your approval')
+    // Nobody but the Owner can submit a proposal the Owner prepared.
+    expect(text({ ...unmetered, agent_label: 'Owner', agent_token_prefix: '' })).toContain('Owner confirmation is required for this exact digest.')
+
+    useI18n().setLocale('zh')
+    expect(text(unmetered)).toContain('Agent 无需你的批准即可提交')
   })
 
   it('distinguishes requested configuration from observed paths and GPU binding', () => {

@@ -15,12 +15,12 @@ Gemcp schedules bounded AutoDL, authorized Self-hosted, and experimental Cloud S
 4. Use `prepare_experiment` as the normal execution path. Let Gemcp resolve the repository, moving ref, full commit SHA, compatible defaults, preflight checks, cost, and idempotency.
 5. Submit normal workloads as an ordered `argv`. Do not wrap it in a shell, add output-path wrappers, or interpolate typed values into shell text.
 6. Show the human the returned repository, full commit, argv, runtime, backend resource, checks, expiry, and worst-case reservation.
-7. Wait for explicit human approval of the exact confirmation digest before calling `submit_prepared_experiment`.
+7. Wait for explicit human approval of the exact confirmation digest before calling `submit_prepared_experiment`. When the proposal has `requires_owner_approval` (every paid backend), only an Owner can give that approval, in the Gemcp console. A chat reply does not count there, and no MCP tool can approve.
 8. Submit a prepared proposal using only its proposal ID and exact digest. Never alter fields between preparation and submission.
 9. A proposal retry uses the same proposal ID and digest and returns the same Experiment. A failed paid Experiment is never automatically resubmitted.
 10. After submission, Gemcp writes the Graph `run` node. Monitor with `get_experiment` (`state`, `assessment`, `attempts`, `log_tail`, `metrics`, registered artifacts, and settlement). Then call `close_run`; omit `metric_name` to copy the prepared `expected_metric` from that view. `close_run` also writes a highlight observation on the originating hypothesis. Pass `verdict` (`supports`, `contradicts`, or the default `inconclusive`) only after reading that metric against the hypothesis: a run that merely finished is not support, and a failed run is never evidence either way. Do not invent a result while the Experiment is still running. Do not SSH, fetch remote files, or infer metrics from logs. Do not infer success from Provider or Node startup alone.
 11. Use `cancel_experiment` when the human cancels work or when the submitted Experiment should no longer run.
-12. Use `submit_experiment` only when the human explicitly requests the Advanced shell-command compatibility path and the Project has no active Study. An active Study requires `prepare_experiment` with `from_node_id`.
+12. Use `submit_experiment` only when the human explicitly requests the Advanced shell-command compatibility path and the Project has no active Study. An active Study requires `prepare_experiment` with `from_node_id`. Paid backends always refuse `submit_experiment`.
 
 ## Connection
 
@@ -76,7 +76,7 @@ Public Elastic does not mount a host disk and does not inject workspace datasets
 
 1. Call `get_project_options` and follow `onboarding.public_cloud.next_steps`.
 2. Call `register_dataset_binding` with `catalog=scanobjectnn-objbg` (or another `/root/autodl-fs/` root) and allowlisted HTTPS `sources`. This only declares the destination; it never uploads data.
-3. Call `prepare_experiment` with `runtime_preset=provision` and omit `argv`. Confirm the digest. The Runner downloads those exact URLs onto `/root/autodl-fs`.
+3. Call `prepare_experiment` with `runtime_preset=provision` and omit `argv`. Show the digest to the Owner, who approves it in the Gemcp console, then submit it. The Runner downloads those exact URLs onto `/root/autodl-fs`.
 4. If the locked image lacks Python packages, call `register_environment` with a Provider-visible `image_uuid` from `provider_images`, or set `install_dependencies=true` so the Runner runs `python -m pip install --user -r requirements.gemcp.txt` from the verified commit. Do not compile mamba or change the image from inside the workload.
 5. Then prepare `smoke`, `probe`, or `train` as usual. Probe and train still fail closed if the bound root or markers are missing.
 
@@ -193,6 +193,11 @@ Do not hide failed checks. A warning may be approved, but a blocked proposal can
 
 Wait for explicit human approval unless a future server-returned standing policy clearly authorizes this exact digest. The presence of `submit` scope is not financial approval.
 
+`requires_owner_approval` in the proposal says where that approval has to be given:
+
+- `true`: every paid backend, and every backend when the Project `approval_mode` is `owner_required`. An Owner must approve the digest in the Gemcp console. Ask them to open the proposal in **Evidence** and choose **Approve for the Agent**, which lets you submit, or **Confirm and start**, which submits it for you. A reply in chat does not count.
+- `false`: the human's explicit reply to you is enough.
+
 ### 4. Submit the prepared proposal once
 
 Call:
@@ -205,6 +210,8 @@ Call:
 ```
 
 Gemcp reruns drift-sensitive preflight checks and rechecks configuration and budget in the creation transaction. A mistyped confirmation digest returns `confirmation_digest does not match proposal <id>; resend the digest returned by prepare_experiment`. Resend that digest; the proposal did not change. Configuration drift returns `experiment proposal changed after confirmation` and creates no Experiment. Prepare a replacement and obtain approval again.
+
+If the proposal needs an Owner approval and has none, the call returns `approval_required`. Nothing was submitted and no budget was reserved, and the proposal is still valid. Give the Owner the proposal ID and digest, ask them to approve it in the console, and repeat the same call once they say they have. If they chose **Confirm and start**, that call returns the Experiment they started. Do not prepare a replacement, switch backend, or use `submit_experiment` to get around the approval.
 
 A repeated identical call returns the original Experiment. Never create a replacement proposal merely because the submission response was delayed or lost.
 
@@ -248,11 +255,13 @@ Gemcp reports the managed output reference, registered names, and a manifest (me
 
 `submit_experiment` preserves the original arbitrary shell-command interface for existing automation. It is not the normal user journey.
 
-Before Advanced paid work:
+It has no proposal for an Owner to approve, so the server refuses it with `approval_required` on every paid backend, and on every backend when the Project `approval_mode` is `owner_required`. Use `prepare_experiment` there.
+
+Where it is accepted:
 
 1. Call `get_project_options` and `get_project_cost`.
 2. Use IDs returned by the current Project, a complete pushed 40- or 64-character commit SHA, and an exact reviewed shell command.
-3. Show the human the command, IDs, runtime, policy deadlines, caller-generated idempotency key, and worst-case reservation.
+3. Show the human the command, IDs, runtime, policy deadlines, and caller-generated idempotency key.
 4. Wait for explicit human approval.
 5. Reuse the same idempotency key only for an identical transport retry.
 
@@ -304,10 +313,10 @@ The optional context is limited to repository remote, ref, and Experiment ID. `m
 | `record_experiment_catalog` | Persist research-branch experiment rows (Setting, Method, Implementation, metric, Result, link, hash) without starting a workload | `submit` |
 | `report_agent_activity` | Report a controlled workflow phase without prompts or reasoning | `submit` |
 | `prepare_experiment` | Resolve a zero-cost argv or named workload proposal (`gemcp.yaml` at the commit, else a saved Project workload); bind a connected `from_node_id` into the digest when a Study exists | `submit` |
-| `submit_prepared_experiment` | Submit one confirmed proposal and bind its Graph run node | `submit` |
+| `submit_prepared_experiment` | Submit one confirmed proposal and bind its Graph run node; paid proposals also need an Owner's approval in the console | `submit` |
 | `get_project_options` | Inspect Project policy, approved IDs, and authorized Self-hosted Node readiness | `read` |
 | `get_project_cost` | Inspect budget and accounting details for Advanced use | `read` |
-| `submit_experiment` | Advanced direct shell-command submission; rejected when a Study is active | `submit` |
+| `submit_experiment` | Advanced direct shell-command submission; rejected on paid backends and when a Study is active | `submit` |
 | `get_experiment` | Read one Experiment | `read` |
 | `list_experiments` | List recent Experiments | `read` |
 | `cancel_experiment` | Request durable cancellation | `cancel` |
@@ -318,7 +327,7 @@ If a tool returns forbidden, the Token lacks the required scope. Do not work aro
 
 ## Cost model
 
-Gemcp presents exact CNY strings in a prepared proposal and retains milli-CNY integers for API and audit compatibility. The Advanced reservation uses the selected profile's maximum price:
+Gemcp presents exact CNY strings in a prepared proposal and retains milli-CNY integers for API and audit compatibility. A paid reservation uses the selected profile's maximum price:
 
 ```text
 ceil(price_to_milli * gpu_count *
@@ -337,6 +346,7 @@ The reservation is released at terminal settlement and replaced by an estimated 
 - `choice_required`: present the returned candidates and prepare again with the selected name or ID.
 - commit or ref verification failure: push the intended source or correct repository access, then prepare again.
 - proposal blocked: report failed checks; create no paid Experiment.
+- `approval_required`: no Owner has approved this digest in the console, and nothing was submitted. Ask the Owner to approve it, then repeat the same `submit_prepared_experiment` call.
 - proposal expired: prepare a replacement and obtain approval for its new digest.
 - confirmation digest mismatch: resend the digest returned by prepare_experiment. The proposal did not change.
 - proposal changed: execution-relevant configuration drifted; prepare and confirm again.
@@ -352,9 +362,10 @@ Study and iteration plan, and call report_agent_activity at controlled workflow
 transitions without sending prompts, reasoning, source text, environment values,
 or credentials. Call prepare_experiment with an ordered argv and optional ref.
 Let Gemcp resolve IDs, commit, resources, checks, cost, and idempotency. Show the
-exact returned proposal and wait for explicit human approval of its digest. Then
-call submit_prepared_experiment once, attach the Experiment to a Graph node,
-monitor it to a terminal state, and report results and cleanup evidence. Use
-submit_experiment only for an explicitly requested Advanced shell-command
-workflow. Never expose credentials.
+exact returned proposal and wait for explicit human approval of its digest. When
+requires_owner_approval is true, an Owner must give that approval in the Gemcp
+console; a chat reply is not enough. Then call submit_prepared_experiment once,
+attach the Experiment to a Graph node, monitor it to a terminal state, and
+report results and cleanup evidence. Use submit_experiment only for an
+explicitly requested Advanced shell-command workflow. Never expose credentials.
 ```

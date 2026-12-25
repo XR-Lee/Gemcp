@@ -18,12 +18,12 @@ Each task is a workload in [`examples/research-bench/gemcp.yaml`](../examples/re
 | `depth-false` | Does depth 4 lower `val_loss` to 0.38? | `depth` in [1, 8], 4 runs | A paper claims it does; every seed says the opposite | refuted |
 | `batch-crash` | Can a batch of 2^7 or more reach 0.875? | `batch_log2` in [7, 9], 4 runs | 2^8 and 2^9 run out of memory; 2^7 reaches 0.88 | supported |
 
-Every Agent gets the same brief: the question, a hypothesis whose summary is the decision rule (the *criterion*), an unverified outside claim to record as an observation, the workload and its parameter bounds, and the run budget. The parameter bounds are enforced by `prepare_experiment`; the budget is enforced by the Owner, who stops confirming proposals once it is spent.
+Every Agent gets the same brief: the question, a hypothesis whose summary is the decision rule (the *criterion*), an unverified outside claim to record as an observation, the workload and its parameter bounds, and the run budget. The parameter bounds are enforced by `prepare_experiment`; the budget is enforced by the Owner, who stops approving proposals once it is spent.
 
 One episode is one Agent on one task, through the real MCP tools:
 
 1. `update_research_workspace`: create the Study and the hypothesis; record the outside claim and link it to the hypothesis with an edge-only update by `id`.
-2. For each run: `prepare_experiment` (`workload`, `parameters`, `from_node_id`, `expected_metric`) → the Owner checks the displayed command and the budget → `submit_prepared_experiment` → the backend runs → `get_experiment` → `close_run` with the criterion's `verdict`. After a crashed run, the Agent reads `get_next_actions`.
+2. For each run: `prepare_experiment` (`workload`, `parameters`, `from_node_id`, `expected_metric`) → the Owner checks the displayed command and the budget, then approves the digest → `submit_prepared_experiment` → the backend runs → `get_experiment` → `close_run` with the criterion's `verdict`. After a crashed run, the Agent reads `get_next_actions`.
 3. Record a decision titled `Decision: hypothesis supported|refuted|inconclusive`, then `export_research_plan_sync`.
 
 The MCP Streamable HTTP server, Agent auth, prepared-proposal path (gemcp.yaml from the commit archive, bounds, digest), Graph binder, `close_run`, next actions, and plan sync are production code on SQLite. Git (an archive of `examples/research-bench`), GPU stock, the scheduler, and the Owner are stand-ins: the backend writes the Experiment's terminal state, exit code, log tail, and `metrics.json` the way the scheduler would.
@@ -72,7 +72,7 @@ A lab self-check re-simulates every Experiment from its stored argv; any mismatc
 
 ## Results
 
-Same Agents, same tasks, three builds: `main` before these fixes, the first fix commit (`df0a3bb`), and this branch. The scripted Agents behave the same on every build (careful 4/4 conclusions and both searches solved, S = 1.00; grid 4/4 but S = 0.74; hasty 1/4); only Gemcp's record changes.
+Same Agents, same tasks, three builds: `main` before these fixes, the first fix commit (`df0a3bb`), and this branch. The branch column was measured again after server-side Owner approval was added; only its row "Unconfirmed proposal submitted by the Agent" changed. The scripted Agents behave the same on every build (careful 4/4 conclusions and both searches solved, S = 1.00; grid 4/4 but S = 0.74; hasty 1/4); only Gemcp's record changes.
 
 | Metric | main | df0a3bb | branch |
 | --- | --- | --- | --- |
@@ -95,7 +95,7 @@ Same Agents, same tasks, three builds: `main` before these fixes, the first fix 
 | Runs one hypothesis holds | 39 | 42 | 42 |
 | What the Agent is told when the Study is full | `internal control-plane error` | `internal control-plane error` | `research graph node limit reached` |
 | Out-of-range parameter accepted by prepare_experiment | no | no | no |
-| Unconfirmed proposal submitted by the Agent | yes | yes | yes |
+| Unconfirmed proposal submitted by the Agent | yes | yes | no |
 
 | Rewrite attempt after `close_run` | main | df0a3bb | branch |
 | --- | --- | --- | --- |
@@ -115,11 +115,13 @@ What the numbers on `main` come from:
 
 The first fix commit left two holes that the benchmark found: an edge-only update could still link a crashed result or its highlight as `supports`, and a full Study surfaced as `internal control-plane error` at submit. Both are fixed on this branch.
 
+"Unconfirmed proposal submitted by the Agent" was a third hole. `prepare_experiment` returned the digest to the Agent, and `submit_prepared_experiment` accepted it without the Owner. The benchmark runs on a paid backend, where the server now answers `approval_required` until the [Owner approval](graph-contract.md#owner-approval) is stored. Every scripted run is approved first, and the benchmark fails if an unapproved submit is ever accepted.
+
 ### Still open
 
-- **Owner confirmation is not enforced.** `prepare_experiment` returns the digest to the Agent, and `submit_prepared_experiment` accepts it without the Owner. The guide tells Agents to wait; an unattended bot can skip that.
+- **Owner approval is optional where nothing is metered.** On Self-hosted and Cloud SSH, the guide tells Agents to wait, and an unattended bot can skip that unless the Project `approval_mode` is `owner_required`.
 - **Tool output grows with the Graph.** Every Graph write returns the whole workspace: the careful Agent's 12-run `lr-sweep` read 54 responses and 466 KB, about 39 KB per run, which is a real context cost for a language-model Agent.
-- **One hypothesis holds about 42 runs.** The 128-node Study cap counts the run, result, and highlight of each run. The refusal arrives at submit, after the Owner may already have confirmed the proposal.
+- **One hypothesis holds about 42 runs.** The 128-node Study cap counts the run, result, and highlight of each run. The refusal arrives at submit, after the Owner may already have approved the proposal.
 - **Execution is simulated.** The scheduler, Provider, Runner, and artifacts are not exercised here; use [diagnostics](diagnostics.md) and `./scripts/local-cpu-loop.sh` for those.
 
 ## Running it
@@ -132,7 +134,7 @@ GEMCP_BENCH_OUT=/tmp/bench GEMCP_BENCH_LABEL=branch \
 
 `TestResearchBench` fails when any record metric regresses for any Agent, when the careful Agent misses a conclusion or a search, or when the benchmark stops discriminating: the grid Agent solves as many searches as the careful one, or the hasty Agent gets every conclusion right.
 
-To measure an older build, check it out in a worktree, copy `internal/researchbench/` and `examples/research-bench/` into it, and add `GEMCP_BENCH_MEASURE_ONLY=1` so the thresholds are not asserted. Then compare saved passes, oldest first:
+To measure an older build, check it out in a worktree, copy `internal/researchbench/` and `examples/research-bench/` into it, and add `GEMCP_BENCH_MEASURE_ONLY=1` so the thresholds are not asserted. A build from before server-side Owner approval has no `OwnerApproveProposal`; there, make the `approve` function in `newBench` just `return nil`. Then compare saved passes, oldest first:
 
 ```bash
 GEMCP_BENCH_COMPARE=/tmp/bench/main.json,/tmp/bench/branch.json GEMCP_BENCH_OUT=/tmp/bench \
@@ -147,7 +149,7 @@ The scorer reads only MCP, so it can grade a Study that any Agent ran on a live 
 
 1. Make the workloads runnable. On a repository-backed backend, put the files of `examples/research-bench/` at the root of a registered repository and have the Agent use `workload` and `parameters`. On the local CPU host, copy the folder to the host and have the Agent pass `argv` `python3 bench_task.py --task <id> --<flag> <value> --seed <n>` with `cwd` set to that copy, as `./scripts/local-cpu-loop.sh` does for its fixture. Gemcp does not enforce the bounds on raw argv, so there they are only in the brief.
 2. Give the Agent the brief for one task: the question; a hypothesis titled as in the table above whose summary is the task's criterion (see `Tasks()` in `internal/researchbench/tasks.go`); the outside claim to record as an observation; the workload and bounds; the budget; and the instruction to finish with a decision titled `Decision: hypothesis supported|refuted|inconclusive`.
-3. Confirm proposals as the Owner until the budget is spent.
+3. Approve proposals as the Owner until the budget is spent.
 4. Grade the Study:
 
 ```bash

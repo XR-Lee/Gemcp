@@ -1,4 +1,5 @@
 import type { AgentScope } from './api'
+import { ownerApprovalRule } from './ownerApprovalRule'
 
 export type ProjectAgentSetupPromptInput = {
   locale: 'en' | 'zh'
@@ -27,6 +28,7 @@ export function projectAgentSetupPrompt(input: ProjectAgentSetupPromptInput): st
       '',
       'Project 预算是费用上限，不是逐次授权。计算后端和 GPU 由 Project 运行选项另行决定，不属于 Agent 注册。',
       '需要运行时调用 `prepare_experiment`。原样向 Owner 展示不可变提案和精确 confirmation digest，并等待 Owner 对这个 digest 明确确认；确认前绝不能调用 `submit_prepared_experiment`。提交后用 `get_experiment` 监控。',
+      ownerApprovalRule('zh'),
     ].join('\n')
   }
 
@@ -45,5 +47,6 @@ export function projectAgentSetupPrompt(input: ProjectAgentSetupPromptInput): st
     '',
     'The Project budget is a spending limit, not per-run approval. Compute backends and GPUs are selected separately from Project runtime options; they are not part of Agent registration.',
     'When work is ready, call `prepare_experiment`. Show the Owner the immutable proposal and exact confirmation digest, then wait for the Owner to explicitly confirm that digest. Never call `submit_prepared_experiment` before that confirmation; after submission, monitor with `get_experiment`.',
+    ownerApprovalRule('en'),
   ].join('\n')
 }

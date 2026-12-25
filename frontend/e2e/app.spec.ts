@@ -5,7 +5,7 @@ const build = { name: 'Gemcp', version: '0.15.0', commit: 'b'.repeat(40), built_
 const project = {
   id: 'b492cbe4-f198-4d87-bbf9-3f77d8a3ab0a', name: 'Point Models', slug: 'point-models', status: 'active',
   monthly_budget_milli: 100000, max_experiment_milli: 20000, max_concurrency: 2, max_runtime_seconds: 86400,
-  timeout_extension_seconds: 3600, termination_grace_seconds: 60, timezone: 'Asia/Shanghai',
+  timeout_extension_seconds: 3600, termination_grace_seconds: 60, timezone: 'Asia/Shanghai', approval_mode: 'agent_relay',
 }
 const repositories = [
   {
@@ -243,7 +243,7 @@ const operationsFeed = {
     repository_access: 'public_https', repository_url: repositories[0].ssh_url, from_node_id: 'node-h1', dataset: 'scanobjectnn-objbg', workload: 'objbg-smoke',
     resource_profile_name: 'one-rtx-4090', gpu_models: ['RTX 4090'], gpu_num: 1, runtime_preset: 'train', max_runtime_seconds: 57600,
     reserved_cost_milli: 20000, checks: [{ id: 'budget', status: 'pass', summary: 'Project budget can reserve the proposal' }],
-    confirmation_digest: `sha256:${'c'.repeat(64)}`, created_at: '2026-08-27T16:04:00Z', updated_at: '2026-08-27T16:04:00Z',
+    confirmation_digest: `sha256:${'c'.repeat(64)}`, requires_owner_approval: true, created_at: '2026-08-27T16:04:00Z', updated_at: '2026-08-27T16:04:00Z',
     expires_at: '2026-08-27T18:04:00Z',
   }, {
     id: 'proposal-live-1', status: 'submitted', eligible: true, agent_label: 'training-agent', agent_token_prefix: 'gmc_abcd123',
@@ -251,6 +251,7 @@ const operationsFeed = {
     display_command: experiments[0].command, backend: 'autodl_private', environment_name: 'torch-cuda11.8', image: 'base-image-1',
     resource_profile_name: 'one-rtx-3090', gpu_models: ['NVIDIA GeForce RTX 3090'], gpu_num: 1, reserved_cost_milli: 12250,
     checks: [{ id: 'source_archive', status: 'pass', summary: 'Source archive is safe' }], confirmation_digest: `sha256:${'a'.repeat(64)}`,
+    requires_owner_approval: true, approved_by: 'owner-id', approved_at: '2026-07-28T18:04:00Z', approval_channel: 'console',
     experiment_id: experiments[0].id, created_at: '2026-07-28T18:00:00Z', updated_at: '2026-07-28T18:05:00Z', expires_at: '2026-07-28T18:30:00Z',
   }],
   generated_at: '2026-07-28T18:05:00Z',
@@ -487,6 +488,7 @@ async function mockConsole(page: Page, counters?: { providerQueries?: number; se
   let listedImageBake: typeof requestedImageBake | (typeof requestedImageBake & { image_uuid: string; instance_uuid: string }) = requestedImageBake
   const savedWorkloads: Array<Record<string, unknown>> = []
   let oneshotDetail = { ...experiments[2] }
+  let paidApproval = {}
   await page.route('**/docs/*.md', async (route) => {
     const path = new URL(route.request().url()).pathname
     const body = path.endsWith('/agent-mcp.md')
@@ -559,7 +561,7 @@ async function mockConsole(page: Page, counters?: { providerQueries?: number; se
     if (path === '/api/v1/projects') return fulfill(route, [project])
     if (path === `/api/v1/projects/${project.id}` && route.request().method() === 'PATCH') {
       const body = route.request().postDataJSON()
-      expect(body).toEqual({ monthly_budget_milli: 120000, max_experiment_milli: 120000 })
+      expect(body).toEqual('approval_mode' in body ? { approval_mode: 'owner_required' } : { monthly_budget_milli: 120000, max_experiment_milli: 120000 })
       return fulfill(route, { ...project, ...body })
     }
     if (path === `/api/v1/projects/${project.id}/dataset-bindings` && route.request().method() === 'GET') {
@@ -643,7 +645,7 @@ async function mockConsole(page: Page, counters?: { providerQueries?: number; se
       expect(body.argv?.[0] || body.workload || body.runtime_preset).toBeTruthy()
       return fulfill(route, {
         proposal: {
-          id: 'proposal-owner-1', project_id: project.id, eligible: true, requires_confirmation: true,
+          id: 'proposal-owner-1', project_id: project.id, eligible: true, requires_confirmation: true, requires_owner_approval: true,
           repository: {
             id: repositories[0].id, name: repositories[0].name, ssh_url: repositories[0].ssh_url,
             requested_ref: body.ref || 'main', commit_sha: experiments[0].commit_sha,
@@ -660,6 +662,12 @@ async function mockConsole(page: Page, counters?: { providerQueries?: number; se
           from_node_id: body.from_node_id, created_at: '2026-09-11T02:00:00Z', expires_at: '2026-09-11T04:00:00Z',
         },
       })
+    }
+    if (path === `/api/v1/projects/${project.id}/experiment-proposals/proposal-paid-1/approve` && route.request().method() === 'POST') {
+      const [paid] = operationsFeed.proposals
+      expect(route.request().postDataJSON()).toEqual({ confirmation_digest: paid.confirmation_digest, confirmed: true })
+      paidApproval = { approved_by: 'owner-id', approved_at: '2026-08-27T16:10:00Z', approval_channel: 'console' }
+      return fulfill(route, { proposal_id: paid.id, confirmation_digest: paid.confirmation_digest, expires_at: paid.expires_at, ...paidApproval })
     }
     if (path === `/api/v1/projects/${project.id}/experiment-proposals/proposal-paid-1/submit` && route.request().method() === 'POST') {
       expect(route.request().postDataJSON()).toEqual({
@@ -803,7 +811,10 @@ async function mockConsole(page: Page, counters?: { providerQueries?: number; se
         }],
       })
     }
-    if (path === `/api/v1/projects/${project.id}/operations`) return fulfill(route, operationsFeed)
+    if (path === `/api/v1/projects/${project.id}/operations`) {
+      const [paid, ...others] = operationsFeed.proposals
+      return fulfill(route, { ...operationsFeed, proposals: [{ ...paid, ...paidApproval }, ...others] })
+    }
     if (path === `/api/v1/experiments/${experiments[0].id}/attempts`) return fulfill(route, attemptHistory)
     if (path === `/api/v1/experiments/${experiments[0].id}/artifacts/metrics.json`) {
       return fulfill(route, {
@@ -1024,6 +1035,12 @@ test('operations console and dialogs fit desktop', async ({ page }) => {
   await page.getByLabel('Monthly budget (CNY)').fill('120')
   await page.getByRole('button', { name: 'Save budget' }).click()
   await expect(page.getByRole('button', { name: 'Save budget' })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Save approval rule' })).toBeDisabled()
+  await page.getByLabel('Self-hosted and Cloud SSH runs').selectOption('owner_required')
+  await page.screenshot({ path: '/tmp/gemcp-project-policy.png', fullPage: true })
+  await page.getByRole('button', { name: 'Save approval rule' }).click()
+  await expect(page.getByRole('button', { name: 'Save approval rule' })).toBeDisabled()
+  await expect(page.getByLabel('Self-hosted and Cloud SSH runs')).toHaveValue('owner_required')
   await expect(page.getByRole('cell', { name: 'dynamic-point-mamba', exact: true })).toBeVisible()
   await page.getByTitle('View Deploy public key').first().click()
   await expect(page.getByRole('heading', { name: 'Deploy public key' })).toBeVisible()
@@ -1094,6 +1111,45 @@ test('operations console and dialogs fit desktop', async ({ page }) => {
   await expect(page.getByText('/gemcp/work/source', { exact: true })).toBeVisible()
   await expectNoPageOverflow(page)
   await page.screenshot({ path: '/tmp/gemcp-experiment-detail.png', fullPage: true })
+})
+
+test('Owner can approve a paid proposal for the Agent without starting it', async ({ page }) => {
+  await mockConsole(page)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Evidence', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Confirm prepared proposal' })
+  const approve = dialog.getByRole('button', { name: 'Approve for the Agent' })
+
+  // A proposal the Owner prepared has no Agent to approve it for.
+  await page.locator('.owner-prepare-form textarea').first().fill('python\ntools/smoke.py')
+  await page.getByRole('button', { name: 'Prepare proposal' }).click()
+  await expect(dialog.getByRole('button', { name: 'Confirm and start' })).toBeVisible()
+  await expect(approve).toHaveCount(0)
+  await dialog.getByTitle('Close').click()
+
+  const card = page.locator('.proposal-card').filter({ hasText: 'train · 57600s' })
+  await expect(card.getByText('Owner confirmation is required for this exact digest.', { exact: true })).toBeVisible()
+  await card.getByRole('button', { name: 'Confirm and start' }).click()
+  await expect(approve).toBeDisabled()
+  await dialog.getByRole('checkbox').check()
+  await expect(approve).toBeEnabled()
+  await page.screenshot({ path: '/tmp/gemcp-proposal-approval.png', fullPage: true })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expectNoPageOverflow(page)
+  await approve.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: '/tmp/gemcp-proposal-approval-mobile.png' })
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await approve.click()
+
+  await expect(dialog).not.toBeVisible()
+  await expect(card.getByText('Approved', { exact: true })).toBeVisible()
+  await expect(card.getByText(/The Agent can submit this exact digest until/)).toBeVisible()
+  await expect(page.getByRole('dialog', { name: 'Experiment details' })).toHaveCount(0)
+  await page.screenshot({ path: '/tmp/gemcp-proposal-approved.png', fullPage: true })
+  await card.getByRole('button', { name: 'Confirm and start' }).click()
+  await expect(dialog.getByRole('button', { name: 'Confirm and start' })).toBeVisible()
+  await expect(approve).toHaveCount(0)
 })
 
 test('Owner can save a succeeded one-shot as a Project workload', async ({ page, context }) => {

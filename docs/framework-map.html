@@ -807,7 +807,7 @@
       <div class="rules">
         <div class="rule">
           <b>确认 digest 才是花钱开关</b>
-          <span><code>submit</code> 权限不是财务批准。prepare 不建 Experiment、不占预算。提交时再跑一遍 drift 检查。</span>
+          <span><code>submit</code> 权限不是财务批准。prepare 不建 Experiment、不占预算。提交时再跑一遍 drift 检查，付费后端还会检查 Owner 的批准记录。</span>
         </div>
         <div class="rule">
           <b>观测面只有 get_experiment</b>
@@ -1000,9 +1000,9 @@
         tool: "Owner 明示批准",
         title: "唯一的花钱/开机开关",
         why: "Token 有 submit 不等于批准。digest 变了必须重新 prepare。",
-        owner: "核对仓库、commit、argv、镜像或 host、GPU、预检、最坏预留、过期时间。明确说 yes。",
+        owner: "核对仓库、commit、argv、镜像或 host、GPU、预检、最坏预留、过期时间，然后在 Evidence 里批准。付费后端上，在聊天里说 yes 不算。",
         agent: "原样展示提案。不改字段。不把 Token 贴进对话。",
-        gemcp: "等待同一 proposal_id + 精确 sha256 digest。",
+        gemcp: "等待同一 proposal_id + 精确 sha256 digest。付费后端没有 Owner 的批准记录就返回 approval_required，不建 Experiment、不占预算。",
         node: "不参与。"
       },
       {

@@ -423,6 +423,7 @@ func (s *Service) projectOptions(ctx context.Context, principal agentauth.Princi
 		MaxExperimentMilli: projectRecord.MaxExperimentMilli, MaxConcurrency: projectRecord.MaxConcurrency,
 		MaxRuntimeSeconds: projectRecord.MaxRuntimeSeconds, TimeoutExtensionSeconds: projectRecord.TimeoutExtensionSeconds,
 		TerminationGraceSeconds: projectRecord.TerminationGraceSeconds, Timezone: projectRecord.Timezone,
+		ApprovalMode: projectRecord.ApprovalMode.String(),
 	}
 	result.Repositories = make([]RepositoryOption, 0, len(repositories))
 	for _, record := range repositories {
