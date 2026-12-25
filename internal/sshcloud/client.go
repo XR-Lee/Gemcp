@@ -44,6 +44,11 @@ func Dial(ctx context.Context, target Target, credential Credential, expectedFin
 	if err != nil {
 		return nil, "", fmt.Errorf("connect Cloud SSH host: %w", err)
 	}
+	// The handshake does not take a context. Without a deadline, a host that
+	// accepts the connection and then stays silent blocks the caller.
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = network.SetDeadline(deadline)
+	}
 	connection, channels, requests, err := ssh.NewClientConn(network, target.Address(), config)
 	if err != nil {
 		_ = network.Close()
@@ -52,6 +57,7 @@ func Dial(ctx context.Context, target Target, credential Credential, expectedFin
 		}
 		return nil, observed, fmt.Errorf("authenticate Cloud SSH host: %w", err)
 	}
+	_ = network.SetDeadline(time.Time{})
 	client := ssh.NewClient(connection, channels, requests)
 	return &sshConn{client: client}, observed, nil
 }

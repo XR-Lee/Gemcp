@@ -29,7 +29,7 @@ Gemcp does three things in this version:
 - Probe only connects, pins the host-key fingerprint, records `uname`, and optionally reads `nvidia-smi`. It does not install software. Missing Docker, GPU, or conda is not a failure.
 - Confirmed execution is a host process. There is no OCI image, no Docker create, and no Git archive upload. Repository is optional for Graph context and does not start the command. Optional `cwd` is an absolute remote path and defaults to the login home. Gemcp does not inspect that directory.
 - `get_project_options` lists Cloud SSH nodes with `experimental: true`, a warning, readiness, `bound_to_project`, and blockers (`host_key_changed`, `node_not_active`, `runtime_configuration_required`, `node_busy`). The same snapshot appears on the Owner **Agent Readiness** panel without probing. `get_project_options.readiness` tells the Agent how heartbeats work.
-- Emergency Stop and Cancel kill only the Gemcp-started process group. They do not delete the Agent's home or project files. Cleanup is limited to `/var/tmp/gemcp/<assignment>/`.
+- Emergency Stop and Cancel kill only the Gemcp-started process group. They do not delete the Agent's home or project files. Cleanup is limited to `/var/tmp/gemcp/<assignment>/`. The Experiment stays `cancelling` until the host confirms the stop; see [Stop and recovery](#stop-and-recovery).
 - Dispatch is gated by `GEMCP_SSH_CLOUD_ENABLED` (default false).
 
 Loopback and link-local SSH targets are rejected unless `GEMCP_LOCAL_PROCESS_ENABLED=true`. That overlay keeps the Cloud SSH observer (probe, argv host process, log tail, `metrics.json`) but runs commands with local `sh -c` on `127.0.0.1` / `localhost` instead of outbound SSH. Use a write-only dummy password such as `local-process`. RFC1918 addresses still use real SSH when the control plane can reach them. The first successful probe pins the host-key fingerprint (`SHA256:local-process` for the overlay). A later change marks the node `host_key_changed` and blocks scheduling until the Owner reviews it.
@@ -63,7 +63,15 @@ Do not invent SSH credentials. Do not fall back to AutoDL or Self-hosted. Emerge
 
 ## Remote layout
 
-Work metadata lives under `/var/tmp/gemcp/<assignment-id>/` (`outputs` only). Gemcp may set `GEMCP_OUTPUT_DIR` to that outputs directory as a convenience. The command runs in the login environment and may ignore that variable. After a terminal state, the control plane removes only that assignment directory.
+Work metadata lives under `/var/tmp/gemcp/<assignment-id>/`: `outputs`, the process ID, the log, and the exit status. Gemcp may set `GEMCP_OUTPUT_DIR` to that outputs directory as a convenience. The command runs in the login environment and may ignore that variable. After the outcome, log tail, and metrics are committed to PostgreSQL, the control plane removes only that assignment directory.
+
+## Stop and recovery
+
+- **Finalization.** The Assignment, Attempt, and Experiment are committed in one transaction, and the run directory is deleted only after that. If the control plane stops or loses the database before the commit, a later scheduler tick reads the directory again. If it stops between the commit and the deletion, the directory stays on the host and can be removed by hand.
+- **Start.** A run directory launches its workload at most once. When the answer to a start command is lost, the next start command finds the recorded process and adopts it.
+- **Stop.** While the host cannot confirm a stop, because it is unreachable, its host key changed, or a process survives SIGKILL, the Experiment stays `cancelling` and keeps its concurrency slot. The backend observation shows the error, and every tick tries again. After 30 minutes the Assignment becomes `lost` and the slot is released. The Experiment ends as `cancelled` if a cancel was requested, otherwise as `provider_error` with `stop_unconfirmed`, and its failure reason says that the process may still be running. Gemcp does not retry such a run and leaves its directory in place. Check the host before you use it again.
+- **Interrupted records.** A terminal Assignment under an active Experiment is settled from the Assignment on the next tick, without contacting the host. Its audit event carries `recovered: true`.
+- **Missing exit status.** A command that ends without recording one is `failed` with `command_failed` and has no `exit_code`. The process was killed, the host restarted, or a shell command ended its own shell with `exit`, `exec`, or `set -e`.
 
 ## v1 exclusions
 

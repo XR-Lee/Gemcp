@@ -1,6 +1,7 @@
 package sshcloud
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"regexp"
@@ -33,23 +34,44 @@ type remoteWorkload struct {
 }
 
 type remoteState struct {
-	Running    bool
-	ExitCode   int
+	Running bool
+	// ExitCode is nil when a stopped process left no exit status.
+	ExitCode   *int
 	OOMKilled  bool
 	StartedAt  time.Time
 	FinishedAt time.Time
 }
 
-func metricsRemote(ctx context.Context, conn Conn, remoteDir string) map[string]any {
+// runEvidence is what Gemcp keeps of a run directory.
+type runEvidence struct {
+	logTail string
+	metrics map[string]any
+}
+
+// collectEvidence fails when the host could not be asked, so that a run is not
+// settled, and its directory not deleted, without its log and metrics.
+func collectEvidence(ctx context.Context, conn Conn, spec remoteWorkload) (*runEvidence, error) {
+	logTail, err := logsHostProcess(ctx, conn, spec)
+	if err != nil {
+		return nil, err
+	}
+	metrics, err := metricsRemote(ctx, conn, spec.RemoteDir)
+	if err != nil {
+		return nil, err
+	}
+	return &runEvidence{logTail: truncateLog(logTail), metrics: metrics}, nil
+}
+
+func metricsRemote(ctx context.Context, conn Conn, remoteDir string) (map[string]any, error) {
 	if !strings.HasPrefix(remoteDir, "/var/tmp/gemcp/") {
-		return map[string]any{}
+		return map[string]any{}, nil
 	}
 	path := remoteDir + "/outputs/metrics.json"
 	output, err := conn.Run(ctx, "umask 077; test -f "+shellQuote(path)+" && cat -- "+shellQuote(path)+" || true", maxMetricsBytes)
 	if err != nil {
-		return map[string]any{}
+		return nil, err
 	}
-	return parseMetricsJSON(output)
+	return parseMetricsJSON(output), nil
 }
 
 func parseMetricsJSON(raw string) map[string]any {
@@ -62,10 +84,28 @@ func parseMetricsJSON(raw string) map[string]any {
 		return map[string]any{}
 	}
 	encoded, err := json.Marshal(result)
-	if err != nil || len(encoded) > maxMetricsBytes {
+	// PostgreSQL jsonb cannot hold NUL. One in the metrics would fail every
+	// attempt to settle the run.
+	if err != nil || len(encoded) > maxMetricsBytes || bytes.Contains(encoded, []byte(`\u0000`)) {
 		return map[string]any{}
 	}
 	return result
+}
+
+// storableText replaces what a PostgreSQL text column rejects: bytes that are
+// not UTF-8 and NUL. Logs and error output come from the host in any encoding.
+func storableText(value string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(value, "\ufffd"), "\x00", "")
+}
+
+// truncateLog keeps the end of a log. The host already cuts the tail at an
+// arbitrary byte, which can split a character.
+func truncateLog(value string) string {
+	value = storableText(value)
+	if len(value) <= maxLogTailBytes {
+		return value
+	}
+	return strings.ToValidUTF8(value[len(value)-maxLogTailBytes:], "")
 }
 
 func mergeMetrics(existing, observed map[string]any) map[string]any {

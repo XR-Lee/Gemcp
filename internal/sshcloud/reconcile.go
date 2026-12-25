@@ -2,6 +2,7 @@ package sshcloud
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"os/exec"
@@ -16,92 +17,171 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func (s *Service) Reconcile(ctx context.Context, experimentID int, now time.Time) (bool, error) {
-	if !s.Enabled() {
-		return false, nil
+const (
+	// assignmentPending is the Experiment provider status from dispatch until
+	// the first start command is about to be sent. While it holds, no process
+	// can exist on the host. After it, only the host can confirm that.
+	assignmentPending = "assignment_pending"
+	startRequested    = "start_requested"
+
+	provisionTimeout = "provision_timeout"
+
+	// hostCommandTimeout bounds the commands of one tick, so a host that stops
+	// answering fails the tick instead of blocking the scheduler.
+	hostCommandTimeout = time.Minute
+	// hostLostAfter bounds how long an unconfirmed stop keeps its concurrency
+	// slot. A released instance, or one whose host key changed, never confirms.
+	hostLostAfter = 30 * time.Minute
+)
+
+// cloudRun is one Attempt on one host with the rows that describe it.
+type cloudRun struct {
+	assignment *ent.CloudSSHAssignment
+	attempt    *ent.Attempt
+	experiment *ent.Experiment
+	node       *ent.CloudSSHNode
+}
+
+func (r cloudRun) spec() remoteWorkload { return workloadSpec(r.assignment, r.experiment, r.node) }
+
+func (r cloudRun) pid() string {
+	if r.assignment.ContainerID == nil {
+		return ""
 	}
-	assignment, err := s.client.CloudSSHAssignment.Query().Where(cloudsshassignment.ExperimentIDEQ(experimentID)).
+	return *r.assignment.ContainerID
+}
+
+// latestRun loads the newest assignment of an Experiment. It reports false when
+// the Experiment has never been dispatched to Cloud SSH.
+func latestRun(ctx context.Context, client *ent.Client, experimentID int) (cloudRun, bool, error) {
+	assignment, err := client.CloudSSHAssignment.Query().Where(cloudsshassignment.ExperimentIDEQ(experimentID)).
 		Order(ent.Desc(cloudsshassignment.FieldCreatedAt), ent.Desc(cloudsshassignment.FieldID)).
 		WithAttempt().WithExperiment().WithNode().First(ctx)
 	if ent.IsNotFound(err) {
+		return cloudRun{}, false, nil
+	}
+	if err != nil {
+		return cloudRun{}, false, err
+	}
+	run := cloudRun{assignment: assignment}
+	if run.experiment, err = assignment.Edges.ExperimentOrErr(); err != nil {
+		return cloudRun{}, false, err
+	}
+	if run.attempt, err = assignment.Edges.AttemptOrErr(); err != nil {
+		return cloudRun{}, false, err
+	}
+	if run.node, err = assignment.Edges.NodeOrErr(); err != nil {
+		return cloudRun{}, false, err
+	}
+	return run, true, nil
+}
+
+// updateRun changes the rows of a run in one transaction and reports whether it
+// committed. It reads the rows again first: the SSH work since seen was loaded
+// can take a minute, and meanwhile an Owner may have cancelled the run or another
+// reconciler may have settled it. A run that moved on is left alone, which is not
+// an error. apply uses the rows it is given, which belong to the transaction, and
+// never talks to the host.
+func (s *Service) updateRun(ctx context.Context, seen cloudRun, apply func(*ent.Tx, cloudRun) error) (bool, error) {
+	tx, err := s.client.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelSerializable})
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	run, found, err := latestRun(ctx, tx.Client(), seen.experiment.ID)
+	if err != nil {
+		return false, err
+	}
+	if !found || run.assignment.ID != seen.assignment.ID || !experimentActive(run.experiment) ||
+		assignmentTerminal(run.assignment.State) != assignmentTerminal(seen.assignment.State) {
 		return false, nil
 	}
-	if err != nil {
-		return true, err
+	if err := apply(tx, run); err != nil {
+		return false, err
 	}
-	experiment, err := assignment.Edges.ExperimentOrErr()
-	if err != nil {
-		return true, err
-	}
-	attempt, err := assignment.Edges.AttemptOrErr()
-	if err != nil {
-		return true, err
-	}
-	node, err := assignment.Edges.NodeOrErr()
-	if err != nil {
-		return true, err
-	}
-	if assignmentTerminal(assignment.State) || experiment.BudgetFinalizedAt != nil {
-		return true, nil
-	}
-	if assignment.State == cloudsshassignment.StateStarting && assignment.ContainerID == nil {
-		// Nothing has a pid yet, so cancel does not need to wait out the
-		// provisioning deadline, and a start script that already exited 127
-		// (cd failed, command missing) will not succeed on a later tick.
-		if experiment.DesiredState == "cancelled" || assignment.StopRequestedAt != nil {
-			reason := stopReason(experiment, assignment, now)
-			if err := s.stopAndCollect(ctx, assignment, attempt, experiment, node, reason, now); err != nil {
-				return true, s.recordStartError(ctx, assignment, err)
-			}
-			return true, nil
-		}
-		if assignment.HardDeadlineAt != nil && !now.Before(*assignment.HardDeadlineAt) {
-			return true, s.failAttempt(ctx, assignment, attempt, experiment, "provision_timeout", "Cloud SSH workload did not start before the provisioning deadline", now)
-		}
-		if err := s.provision(ctx, assignment, experiment, node, now); err != nil {
-			if permanentStartFailure(err) {
-				return true, s.failUnstarted(ctx, assignment, attempt, experiment, err, now)
-			}
-			if assignment.HardDeadlineAt != nil && !now.Before(*assignment.HardDeadlineAt) {
-				return true, s.failAttempt(ctx, assignment, attempt, experiment, "provision_timeout", err.Error(), now)
-			}
-			return true, s.recordStartError(ctx, assignment, err)
-		}
-		return true, nil
-	}
-	if assignment.State == cloudsshassignment.StateRunning && assignment.DeadlineAt != nil && !now.Before(*assignment.DeadlineAt) &&
-		experiment.TimeoutExtendedAt == nil && experiment.TimeoutExtensionSeconds > 0 {
-		deadline := assignment.DeadlineAt.Add(time.Duration(experiment.TimeoutExtensionSeconds) * time.Second)
-		hardDeadline := deadline.Add(time.Duration(experiment.TerminationGraceSeconds)*time.Second + 30*time.Second)
-		if _, err := assignment.Update().SetDeadlineAt(deadline).SetHardDeadlineAt(hardDeadline).Save(ctx); err != nil {
-			return true, err
-		}
-		if _, err := s.client.Experiment.UpdateOneID(experiment.ID).SetDeadlineAt(deadline).SetTimeoutExtendedAt(now).Save(ctx); err != nil {
-			return true, err
-		}
-		if _, err := s.client.AuditEvent.Create().SetTenantID(experiment.TenantID).SetActorType("system").SetActorID(s.config.InstanceID).
-			SetAction("experiment.timeout_extended").SetTargetType("experiment").SetTargetID(experiment.PublicID.String()).
-			SetMetadata(map[string]any{"deadline_at": deadline, "extension_seconds": experiment.TimeoutExtensionSeconds, "backend": Backend}).Save(ctx); err != nil {
-			return true, err
-		}
-		return true, nil
-	}
-	if experiment.DesiredState == "cancelled" || assignment.StopRequestedAt != nil || shouldTimeout(assignment, experiment, now) {
-		reason := stopReason(experiment, assignment, now)
-		if err := s.stopAndCollect(ctx, assignment, attempt, experiment, node, reason, now); err != nil {
-			return true, s.recordStartError(ctx, assignment, err)
-		}
-		return true, nil
-	}
-	if assignment.State == cloudsshassignment.StateRunning || assignment.State == cloudsshassignment.StateStarting {
-		if err := s.observe(ctx, assignment, attempt, experiment, node, now); err != nil {
-			return true, s.recordStartError(ctx, assignment, err)
-		}
+	if err := tx.Commit(); err != nil {
+		return false, err
 	}
 	return true, nil
 }
 
-func (s *Service) provision(ctx context.Context, assignment *ent.CloudSSHAssignment, experiment *ent.Experiment, node *ent.CloudSSHNode, now time.Time) error {
+func (s *Service) Reconcile(ctx context.Context, experimentID int, now time.Time) (bool, error) {
+	if !s.Enabled() {
+		return false, nil
+	}
+	run, found, err := latestRun(ctx, s.client, experimentID)
+	if err != nil {
+		return true, err
+	}
+	if !found {
+		return false, nil
+	}
+	assignment, experiment := run.assignment, run.experiment
+	if !experimentActive(experiment) {
+		return true, nil
+	}
+	if assignmentTerminal(assignment.State) {
+		// The run ended but its Experiment was never told. Left like this it
+		// would hold its concurrency slot until someone edits the database.
+		_, err := s.updateRun(ctx, run, func(tx *ent.Tx, run cloudRun) error {
+			return s.settleExperiment(ctx, tx, run, true, now)
+		})
+		return true, err
+	}
+	stopRequested := experiment.DesiredState == "cancelled" || assignment.StopRequestedAt != nil
+	if assignment.State == cloudsshassignment.StateStarting && assignment.ContainerID == nil {
+		// No pid is recorded yet, so cancel does not need to wait out the
+		// provisioning deadline.
+		expired := assignment.HardDeadlineAt != nil && !now.Before(*assignment.HardDeadlineAt)
+		if !stopRequested && !expired {
+			return true, s.recordStartError(ctx, assignment, s.provision(ctx, run, now))
+		}
+		reason := provisionTimeout
+		if stopRequested {
+			reason = stopReason(experiment, assignment, now)
+		}
+		if experiment.ProviderStatus != nil && *experiment.ProviderStatus == assignmentPending {
+			_, err := s.settleRun(ctx, run, nil, reason, nil, now)
+			return true, err
+		}
+		// A start command was sent and its answer was lost. The process may
+		// exist, so the host has to confirm the stop.
+		return true, s.recordStartError(ctx, assignment, s.stopAndCollect(ctx, run, reason, now))
+	}
+	if assignment.State == cloudsshassignment.StateRunning && assignment.DeadlineAt != nil && !now.Before(*assignment.DeadlineAt) &&
+		experiment.TimeoutExtendedAt == nil && experiment.TimeoutExtensionSeconds > 0 {
+		return true, s.extendTimeout(ctx, run, now)
+	}
+	if stopRequested || assignment.State == cloudsshassignment.StateStopping || shouldTimeout(assignment, experiment, now) {
+		return true, s.recordStartError(ctx, assignment, s.stopAndCollect(ctx, run, stopReason(experiment, assignment, now), now))
+	}
+	return true, s.recordStartError(ctx, assignment, s.observe(ctx, run, now))
+}
+
+func (s *Service) extendTimeout(ctx context.Context, seen cloudRun, now time.Time) error {
+	_, err := s.updateRun(ctx, seen, func(tx *ent.Tx, run cloudRun) error {
+		assignment, experiment := run.assignment, run.experiment
+		if experiment.TimeoutExtendedAt != nil {
+			return nil
+		}
+		deadline := assignment.DeadlineAt.Add(time.Duration(experiment.TimeoutExtensionSeconds) * time.Second)
+		hardDeadline := deadline.Add(time.Duration(experiment.TerminationGraceSeconds)*time.Second + 30*time.Second)
+		if _, err := assignment.Update().SetDeadlineAt(deadline).SetHardDeadlineAt(hardDeadline).Save(ctx); err != nil {
+			return err
+		}
+		if _, err := experiment.Update().SetDeadlineAt(deadline).SetTimeoutExtendedAt(now).Save(ctx); err != nil {
+			return err
+		}
+		_, err := tx.AuditEvent.Create().SetTenantID(experiment.TenantID).SetActorType("system").SetActorID(s.config.InstanceID).
+			SetAction("experiment.timeout_extended").SetTargetType("experiment").SetTargetID(experiment.PublicID.String()).
+			SetMetadata(map[string]any{"deadline_at": deadline, "extension_seconds": experiment.TimeoutExtensionSeconds, "backend": Backend}).Save(ctx)
+		return err
+	})
+	return err
+}
+
+func (s *Service) provision(ctx context.Context, seen cloudRun, now time.Time) error {
+	node := seen.node
 	credential, err := DecryptCredential(s.box, node.CredentialCiphertext)
 	if err != nil {
 		return err
@@ -118,227 +198,312 @@ func (s *Service) provision(ctx context.Context, assignment *ent.CloudSSHAssignm
 	if fingerprint != "" && node.HostKeyFingerprint == "" {
 		_, _ = node.Update().SetHostKeyFingerprint(fingerprint).Save(ctx)
 	}
-	spec := workloadSpec(assignment, experiment, node)
+	// Recorded before the command leaves: from here on a cancel or a timeout
+	// has to ask the host whether a process exists.
+	if _, err := seen.experiment.Update().SetProviderStatus(startRequested).Save(ctx); err != nil {
+		return err
+	}
+	spec := seen.spec()
 	startCtx, cancel := context.WithTimeout(ctx, s.config.ProvisionTimeout)
 	defer cancel()
 	pid, err := startHostProcess(startCtx, conn, spec)
+	if permanentStartFailure(err) {
+		// A start script that already exited 127 (cd failed, command missing)
+		// will not succeed on a later tick.
+		settled, err := s.failUnstarted(ctx, seen, err, now)
+		if settled {
+			cleanupHostProcess(ctx, conn, spec)
+		}
+		return err
+	}
 	if err != nil {
-		cleanupHostProcess(context.Background(), conn, spec, "")
+		// The command may have run even though its answer was lost. The run
+		// directory stays, and the next start command adopts the pid in it.
 		return err
 	}
-	deadline := now.Add(time.Duration(experiment.MaxRuntimeSeconds) * time.Second)
-	hardDeadline := deadline.Add(time.Duration(experiment.TimeoutExtensionSeconds+experiment.TerminationGraceSeconds)*time.Second + 30*time.Second)
-	if _, err := assignment.Update().SetState(cloudsshassignment.StateRunning).SetContainerID(pid).
-		SetStartedAt(now).SetLastHeartbeatAt(now).SetDeadlineAt(deadline).SetHardDeadlineAt(hardDeadline).ClearLastError().Save(ctx); err != nil {
-		return err
-	}
-	if _, err := s.client.Attempt.UpdateOneID(assignment.AttemptID).SetState("running").SetStartedAt(now).SetLastHeartbeatAt(now).Save(ctx); err != nil {
-		return err
-	}
-	if _, err := s.client.Experiment.UpdateOneID(experiment.ID).SetState("running").SetStartedAt(now).SetDeadlineAt(deadline).
-		SetProviderStatus("running").Save(ctx); err != nil {
-		return err
-	}
-	_, err = s.client.AuditEvent.Create().SetTenantID(experiment.TenantID).SetActorType("system").SetActorID(s.config.InstanceID).
-		SetAction("ssh_cloud.workload_started").SetTargetType("cloud_ssh_assignment").SetTargetID(assignment.PublicID.String()).
-		SetMetadata(map[string]any{"experiment_id": experiment.PublicID.String(), "pid": pid}).Save(ctx)
-	return err
-}
-
-func (s *Service) observe(ctx context.Context, assignment *ent.CloudSSHAssignment, attempt *ent.Attempt, experiment *ent.Experiment, node *ent.CloudSSHNode, now time.Time) error {
-	if assignment.ContainerID == nil {
-		return nil
-	}
-	conn, err := s.dialNode(ctx, node)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	spec := workloadSpec(assignment, experiment, node)
-	state, err := inspectHostProcess(ctx, conn, spec, *assignment.ContainerID)
-	if err != nil {
-		return err
-	}
-	logTail, _ := logsHostProcess(ctx, conn, spec)
-	metrics := metricsRemote(ctx, conn, assignment.RemoteDir)
-	if state.Running {
-		return s.projectLiveObservation(ctx, assignment, attempt, experiment, logTail, metrics, now)
-	}
-	return s.finalizeRemote(ctx, conn, assignment, attempt, experiment, node, state.ExitCode, "completed", logTail, metrics, now)
-}
-
-func (s *Service) stopAndCollect(ctx context.Context, assignment *ent.CloudSSHAssignment, attempt *ent.Attempt, experiment *ent.Experiment, node *ent.CloudSSHNode, reason string, now time.Time) error {
-	conn, err := s.dialNode(ctx, node)
-	if err != nil {
-		return s.failAttempt(ctx, assignment, attempt, experiment, "ssh_unreachable", err.Error(), now)
-	}
-	defer conn.Close()
-	spec := workloadSpec(assignment, experiment, node)
-	pid := ""
-	if assignment.ContainerID != nil {
-		pid = *assignment.ContainerID
-		if err := stopHostProcess(ctx, conn, spec, pid, experiment.TerminationGraceSeconds); err != nil {
+	_, err = s.updateRun(ctx, seen, func(tx *ent.Tx, run cloudRun) error {
+		assignment, experiment := run.assignment, run.experiment
+		deadline := now.Add(time.Duration(experiment.MaxRuntimeSeconds) * time.Second)
+		hardDeadline := deadline.Add(time.Duration(experiment.TimeoutExtensionSeconds+experiment.TerminationGraceSeconds)*time.Second + 30*time.Second)
+		if _, err := assignment.Update().SetState(cloudsshassignment.StateRunning).SetContainerID(pid).
+			SetStartedAt(now).SetLastHeartbeatAt(now).SetDeadlineAt(deadline).SetHardDeadlineAt(hardDeadline).ClearLastError().Save(ctx); err != nil {
 			return err
 		}
-	}
-	logTail := ""
-	exitCode := 137
-	if pid != "" {
-		if state, inspectErr := inspectHostProcess(ctx, conn, spec, pid); inspectErr == nil {
-			exitCode = state.ExitCode
+		if _, err := run.attempt.Update().SetState("running").SetStartedAt(now).SetLastHeartbeatAt(now).Save(ctx); err != nil {
+			return err
 		}
-		logTail, _ = logsHostProcess(ctx, conn, spec)
-	}
-	metrics := metricsRemote(ctx, conn, assignment.RemoteDir)
-	return s.finalizeRemote(ctx, conn, assignment, attempt, experiment, node, exitCode, reason, logTail, metrics, now)
-}
-
-func (s *Service) projectLiveObservation(ctx context.Context, assignment *ent.CloudSSHAssignment, attempt *ent.Attempt, experiment *ent.Experiment, logTail string, metrics map[string]any, now time.Time) error {
-	logTail = truncateLog(logTail)
-	metrics = mergeMetrics(assignment.Metrics, metrics)
-	if _, err := assignment.Update().SetState(cloudsshassignment.StateRunning).SetLastHeartbeatAt(now).SetLogTail(logTail).SetMetrics(metrics).Save(ctx); err != nil {
+		update := experiment.Update().SetStartedAt(now).SetDeadlineAt(deadline).SetProviderStatus("running")
+		if experiment.DesiredState != "cancelled" {
+			update.SetState("running")
+		}
+		if _, err := update.Save(ctx); err != nil {
+			return err
+		}
+		_, err := tx.AuditEvent.Create().SetTenantID(experiment.TenantID).SetActorType("system").SetActorID(s.config.InstanceID).
+			SetAction("ssh_cloud.workload_started").SetTargetType("cloud_ssh_assignment").SetTargetID(assignment.PublicID.String()).
+			SetMetadata(map[string]any{"experiment_id": experiment.PublicID.String(), "pid": pid}).Save(ctx)
 		return err
-	}
-	if _, err := s.client.Attempt.UpdateOneID(attempt.ID).SetState("running").SetLastHeartbeatAt(now).SetLogTail(logTail).SetMetrics(metrics).Save(ctx); err != nil {
-		return err
-	}
-	_, err := s.client.Experiment.UpdateOneID(experiment.ID).SetState("running").SetProviderStatus("running").SetLogTail(logTail).SetMetrics(metrics).Save(ctx)
+	})
 	return err
 }
 
-func (s *Service) finalizeRemote(ctx context.Context, conn Conn, assignment *ent.CloudSSHAssignment, attempt *ent.Attempt, experiment *ent.Experiment, node *ent.CloudSSHNode, exitCode int, reason, logTail string, metrics map[string]any, now time.Time) error {
-	spec := workloadSpec(assignment, experiment, node)
-	pid := ""
-	if assignment.ContainerID != nil {
-		pid = *assignment.ContainerID
-	}
-	metrics = mergeMetrics(assignment.Metrics, metrics)
-	logTail = truncateLog(logTail)
-	cleanupHostProcess(ctx, conn, spec, pid)
-	finalState, attemptState, failureCode, failureReason := sshCloudResult(experiment, exitCode, reason)
-	assignmentState := cloudsshassignment.State(finalState)
-	if finalState == "timed_out" {
-		assignmentState = cloudsshassignment.StateTimedOut
-	}
-	assignmentUpdate := assignment.Update().SetState(assignmentState).SetFinishedAt(now).SetLastHeartbeatAt(now).
-		SetExitCode(exitCode).SetLogTail(logTail).SetMetrics(metrics).ClearLastError()
-	if failureCode != "" {
-		assignmentUpdate.SetFailureCode(failureCode).SetFailureReason(failureReason)
-	}
-	if _, err := assignmentUpdate.Save(ctx); err != nil {
+func (s *Service) observe(ctx context.Context, run cloudRun, now time.Time) error {
+	conn, err := s.dialNode(ctx, run.node)
+	if err != nil {
 		return err
 	}
-	attemptUpdate := s.client.Attempt.UpdateOneID(attempt.ID).SetState(attemptState).SetFinishedAt(now).SetLastHeartbeatAt(now).
-		SetExitCode(exitCode).SetLogTail(logTail).SetMetrics(metrics).SetEstimatedCostMilli(0)
+	defer conn.Close()
+	hostCtx, cancel := context.WithTimeout(ctx, hostCommandTimeout)
+	defer cancel()
+	state, err := inspectHostProcess(hostCtx, conn, run.spec(), run.pid())
+	if err != nil {
+		return err
+	}
+	evidence, err := collectEvidence(hostCtx, conn, run.spec())
+	if err != nil {
+		return err
+	}
+	if state.Running {
+		return s.projectLiveObservation(ctx, run, evidence, now)
+	}
+	return s.finalizeRemote(ctx, conn, run, state.ExitCode, "completed", evidence, now)
+}
+
+// stopAndCollect settles a run once the host has confirmed that its processes
+// are gone and has handed over the evidence. Until then the process may still
+// be using the host, so any failure keeps the run for another attempt.
+func (s *Service) stopAndCollect(ctx context.Context, run cloudRun, reason string, now time.Time) error {
+	conn, err := s.dialNode(ctx, run.node)
+	if err != nil {
+		return s.retryStop(ctx, run, reason, err, now)
+	}
+	defer conn.Close()
+	spec, pid := run.spec(), run.pid()
+	hostCtx, cancel := context.WithTimeout(ctx, time.Duration(spec.GraceSeconds)*time.Second+hostCommandTimeout)
+	defer cancel()
+	if err := stopHostProcess(hostCtx, conn, spec, pid, spec.GraceSeconds); err != nil {
+		return s.retryStop(ctx, run, reason, err, now)
+	}
+	var exitCode *int
+	if pid != "" {
+		state, err := inspectHostProcess(hostCtx, conn, spec, pid)
+		if err == nil && state.Running {
+			err = errors.New("host process is still running after the stop")
+		}
+		if err != nil {
+			return s.retryStop(ctx, run, reason, err, now)
+		}
+		killed := 137
+		exitCode = &killed
+		if state.ExitCode != nil {
+			exitCode = state.ExitCode
+		}
+	}
+	evidence, err := collectEvidence(hostCtx, conn, spec)
+	if err != nil {
+		return s.retryStop(ctx, run, reason, err, now)
+	}
+	return s.finalizeRemote(ctx, conn, run, exitCode, reason, evidence, now)
+}
+
+// retryStop keeps a run whose stop is not confirmed, so that the next tick
+// tries again. After hostLostAfter it gives up: the assignment becomes lost, and
+// both the assignment and the Experiment say that the process may still run.
+func (s *Service) retryStop(ctx context.Context, seen cloudRun, reason string, cause error, now time.Time) error {
+	message := storableText(strings.TrimSpace(cause.Error()))
+	_, err := s.updateRun(ctx, seen, func(tx *ent.Tx, run cloudRun) error {
+		assignment := run.assignment
+		// The clock starts at the first failed stop, not at an emergency
+		// request that the control plane may have slept through.
+		retrying := assignment.State == cloudsshassignment.StateStopping && assignment.StopRequestedAt != nil
+		if retrying && !now.Before(assignment.StopRequestedAt.Add(hostLostAfter)) {
+			var err error
+			run.assignment, err = assignment.Update().SetState(cloudsshassignment.StateLost).SetFinishedAt(now).SetStopReason(reason).
+				SetFailureCode("stop_unconfirmed").SetLastError(message).
+				SetFailureReason(fmt.Sprintf("Gemcp could not confirm within %d minutes that the host process stopped, so it may still be running: %s", int(hostLostAfter.Minutes()), message)).Save(ctx)
+			if err != nil {
+				return err
+			}
+			return s.settleExperiment(ctx, tx, run, false, now)
+		}
+		update := assignment.Update().SetState(cloudsshassignment.StateStopping).SetStopReason(reason).SetLastError(message)
+		if !retrying {
+			update.SetStopRequestedAt(now)
+		}
+		if _, err := update.Save(ctx); err != nil {
+			return err
+		}
+		_, err := run.experiment.Update().SetState("cancelling").Save(ctx)
+		return err
+	})
+	return err
+}
+
+func (s *Service) projectLiveObservation(ctx context.Context, seen cloudRun, evidence *runEvidence, now time.Time) error {
+	_, err := s.updateRun(ctx, seen, func(_ *ent.Tx, run cloudRun) error {
+		logTail, metrics := evidence.logTail, mergeMetrics(run.assignment.Metrics, evidence.metrics)
+		if _, err := run.assignment.Update().SetState(cloudsshassignment.StateRunning).SetLastHeartbeatAt(now).
+			SetLogTail(logTail).SetMetrics(metrics).ClearLastError().Save(ctx); err != nil {
+			return err
+		}
+		if _, err := run.attempt.Update().SetState("running").SetLastHeartbeatAt(now).SetLogTail(logTail).SetMetrics(metrics).Save(ctx); err != nil {
+			return err
+		}
+		update := run.experiment.Update().SetProviderStatus("running").SetLogTail(logTail).SetMetrics(metrics)
+		if run.experiment.DesiredState != "cancelled" {
+			update.SetState("running")
+		}
+		_, err := update.Save(ctx)
+		return err
+	})
+	return err
+}
+
+// finalizeRemote commits the outcome and the evidence of a run, and only then
+// deletes them from the host. When the commit fails, or the control plane stops
+// before it, the run directory is intact and a later tick finalizes again.
+func (s *Service) finalizeRemote(ctx context.Context, conn Conn, run cloudRun, exitCode *int, reason string, evidence *runEvidence, now time.Time) error {
+	settled, err := s.settleRun(ctx, run, exitCode, reason, evidence, now)
+	if settled {
+		cleanupHostProcess(ctx, conn, run.spec())
+	}
+	return err
+}
+
+// settleRun ends a run in one transaction and reports whether it committed.
+// evidence is nil when the run never reached the host.
+func (s *Service) settleRun(ctx context.Context, seen cloudRun, exitCode *int, reason string, evidence *runEvidence, now time.Time) (bool, error) {
+	return s.updateRun(ctx, seen, func(tx *ent.Tx, run cloudRun) error {
+		state, failureCode, failureReason := sshCloudResult(run.experiment, exitCode, reason)
+		update := run.assignment.Update().SetState(state).SetFinishedAt(now).SetNillableExitCode(exitCode).ClearLastError()
+		if evidence != nil {
+			logTail := evidence.logTail
+			if logTail == "" && run.assignment.LogTail != nil {
+				logTail = *run.assignment.LogTail
+			}
+			update.SetLastHeartbeatAt(now).SetLogTail(logTail).SetMetrics(mergeMetrics(run.assignment.Metrics, evidence.metrics))
+		}
+		if failureCode != "" {
+			update.SetFailureCode(failureCode).SetFailureReason(failureReason)
+		}
+		var err error
+		if run.assignment, err = update.Save(ctx); err != nil {
+			return err
+		}
+		return s.settleExperiment(ctx, tx, run, false, now)
+	})
+}
+
+// failUnstarted ends an assignment whose start command exited before a
+// process existed. Retrying until HardDeadlineAt cannot create a missing
+// directory or a missing binary, and it holds the node for the whole
+// provisioning window. It reports whether it committed.
+func (s *Service) failUnstarted(ctx context.Context, seen cloudRun, cause error, now time.Time) (bool, error) {
+	reason := storableText(strings.TrimSpace(cause.Error()))
+	return s.updateRun(ctx, seen, func(tx *ent.Tx, run cloudRun) error {
+		update := run.assignment.Update().SetState(cloudsshassignment.StateFailed).SetFinishedAt(now).
+			SetFailureCode("start_failed").SetFailureReason(reason).SetLastError(reason)
+		if exitCode, ok := startExitCode(cause); ok {
+			update.SetExitCode(exitCode)
+		}
+		var err error
+		if run.assignment, err = update.Save(ctx); err != nil {
+			return err
+		}
+		return s.settleExperiment(ctx, tx, run, false, now)
+	})
+}
+
+// settleExperiment projects a terminal assignment onto its Attempt and
+// Experiment. The assignment row is the only input, so the same code ends a run
+// and recovers one whose Experiment was left behind.
+func (s *Service) settleExperiment(ctx context.Context, tx *ent.Tx, run cloudRun, recovered bool, now time.Time) error {
+	assignment, attempt, experiment := run.assignment, run.attempt, run.experiment
+	finishedAt := now
+	if assignment.FinishedAt != nil {
+		finishedAt = *assignment.FinishedAt
+	}
+	failureCode, failureReason := textOf(assignment.FailureCode), textOf(assignment.FailureReason)
+	metrics := mergeMetrics(nil, assignment.Metrics)
+	attemptUpdate := attempt.Update().SetState("failed").SetFinishedAt(finishedAt).SetEstimatedCostMilli(0).SetMetrics(metrics).
+		SetNillableStartedAt(assignment.StartedAt).SetNillableLastHeartbeatAt(assignment.LastHeartbeatAt).
+		SetNillableExitCode(assignment.ExitCode).SetNillableLogTail(assignment.LogTail)
+
+	finalState := string(assignment.State)
+	infrastructure := assignment.State == cloudsshassignment.StateLost || failureCode == provisionTimeout || failureCode == "ssh_unreachable"
+	switch {
+	case infrastructure && experiment.DesiredState == "cancelled":
+		finalState = "cancelled"
+		cancelCode, cancelReason := cancellationResult(experiment, textOf(assignment.StopReason))
+		failureCode, failureReason = cancelCode, cancelReason+"; "+failureReason
+		attemptUpdate.SetState("cancelled")
+	case infrastructure:
+		finalState = "provider_error"
+		attemptUpdate.SetRetryReason(failureCode)
+	case assignment.State == cloudsshassignment.StateSucceeded, assignment.State == cloudsshassignment.StateCancelled:
+		attemptUpdate.SetState(finalState)
+	}
 	if failureCode != "" {
 		attemptUpdate.SetFailureCode(failureCode).SetFailureReason(failureReason)
 	}
 	if _, err := attemptUpdate.Save(ctx); err != nil {
 		return err
 	}
-	experimentUpdate := s.client.Experiment.UpdateOneID(experiment.ID).SetState(finalState).SetFinishedAt(now).SetExitCode(exitCode).
-		SetLogTail(logTail).SetMetrics(metrics).SetEstimatedCostMilli(0).SetBudgetFinalizedAt(now).SetProviderStatus("finished").
-		ClearLeaseOwner().ClearLeaseExpiresAt()
-	if failureCode != "" {
-		experimentUpdate.SetFailureCode(failureCode).SetFailureReason(failureReason)
-	}
-	if _, err := experimentUpdate.Save(ctx); err != nil {
-		return err
-	}
-	if err := releaseReservation(ctx, s.client, experiment); err != nil {
-		return err
-	}
-	_, err := s.client.AuditEvent.Create().SetTenantID(experiment.TenantID).SetActorType("system").SetActorID(s.config.InstanceID).
-		SetAction("experiment.finalized").SetTargetType("experiment").SetTargetID(experiment.PublicID.String()).
-		SetMetadata(map[string]any{"state": finalState, "attempt_id": attempt.PublicID.String(), "assignment_id": assignment.PublicID.String(), "exit_code": exitCode, "backend": Backend}).Save(ctx)
-	return err
-}
 
-func (s *Service) failAttempt(ctx context.Context, assignment *ent.CloudSSHAssignment, attempt *ent.Attempt, experiment *ent.Experiment, code, reason string, now time.Time) error {
-	if _, err := assignment.Update().SetState(cloudsshassignment.StateFailed).SetFinishedAt(now).SetFailureCode(code).SetFailureReason(reason).SetLastError(reason).Save(ctx); err != nil {
-		return err
+	audit := tx.AuditEvent.Create().SetTenantID(experiment.TenantID).SetActorType("system").SetActorID(s.config.InstanceID).
+		SetTargetType("experiment").SetTargetID(experiment.PublicID.String())
+	metadata := map[string]any{"attempt_id": attempt.PublicID.String(), "assignment_id": assignment.PublicID.String(), "backend": Backend}
+	if recovered {
+		metadata["recovered"] = true
 	}
-	if experiment.DesiredState == "cancelled" {
-		if _, err := s.client.Attempt.UpdateOneID(attempt.ID).SetState("cancelled").SetFinishedAt(now).SetFailureCode("cancelled").SetFailureReason("experiment was cancelled").Save(ctx); err != nil {
-			return err
-		}
-		if _, err := s.client.Experiment.UpdateOneID(experiment.ID).SetState("cancelled").SetFinishedAt(now).SetBudgetFinalizedAt(now).
-			SetFailureCode("cancelled").SetFailureReason("experiment was cancelled").ClearLeaseOwner().ClearLeaseExpiresAt().Save(ctx); err != nil {
-			return err
-		}
-		return releaseReservation(ctx, s.client, experiment)
-	}
-	if _, err := s.client.Attempt.UpdateOneID(attempt.ID).SetState("failed").SetFinishedAt(now).SetRetryReason(code).
-		SetFailureCode(code).SetFailureReason(reason).Save(ctx); err != nil {
-		return err
-	}
-	if attempt.Number < s.config.MaxAttempts {
-		backoff := time.Duration(attempt.Number*30) * time.Second
-		if _, err := s.client.Experiment.UpdateOneID(experiment.ID).SetState("queued").SetNextAttemptAt(now.Add(backoff)).
+	// Only a run that is known to be off the host may start again. A lost or
+	// unreachable one could still be running there.
+	if finalState == "provider_error" && failureCode == provisionTimeout && attempt.Number < s.config.MaxAttempts {
+		retryAt := now.Add(time.Duration(attempt.Number*30) * time.Second)
+		if _, err := experiment.Update().SetState("queued").SetNextAttemptAt(retryAt).
 			ClearProviderResourceID().ClearProviderStatus().ClearLeaseOwner().ClearLeaseExpiresAt().Save(ctx); err != nil {
 			return err
 		}
-		_, err := s.client.AuditEvent.Create().SetTenantID(experiment.TenantID).SetActorType("system").SetActorID(s.config.InstanceID).
-			SetAction("experiment.retry_scheduled").SetTargetType("experiment").SetTargetID(experiment.PublicID.String()).
-			SetMetadata(map[string]any{"attempt_id": attempt.PublicID.String(), "attempt_number": attempt.Number, "retry_at": now.Add(backoff), "reason": code, "backend": Backend}).Save(ctx)
+		metadata["attempt_number"], metadata["retry_at"], metadata["reason"] = attempt.Number, retryAt, failureCode
+		_, err := audit.SetAction("experiment.retry_scheduled").SetMetadata(metadata).Save(ctx)
 		return err
 	}
-	if _, err := s.client.Experiment.UpdateOneID(experiment.ID).SetState("provider_error").SetFinishedAt(now).SetBudgetFinalizedAt(now).
-		SetFailureCode(code).SetFailureReason(reason).ClearLeaseOwner().ClearLeaseExpiresAt().Save(ctx); err != nil {
-		return err
-	}
-	if err := releaseReservation(ctx, s.client, experiment); err != nil {
-		return err
-	}
-	_, err := s.client.AuditEvent.Create().SetTenantID(experiment.TenantID).SetActorType("system").SetActorID(s.config.InstanceID).
-		SetAction("experiment.finalized").SetTargetType("experiment").SetTargetID(experiment.PublicID.String()).
-		SetMetadata(map[string]any{"state": "provider_error", "attempt_id": attempt.PublicID.String(), "failure_code": code, "backend": Backend}).Save(ctx)
-	return err
-}
 
-func (s *Service) recordStartError(ctx context.Context, assignment *ent.CloudSSHAssignment, cause error) error {
-	_, err := assignment.Update().SetLastError(strings.TrimSpace(cause.Error())).Save(ctx)
-	return err
-}
-
-// failUnstarted ends an assignment whose start command exited before a
-// process existed. Retrying until HardDeadlineAt cannot create a missing
-// directory or a missing binary, and it holds the node for the whole
-// provisioning window.
-func (s *Service) failUnstarted(ctx context.Context, assignment *ent.CloudSSHAssignment, attempt *ent.Attempt, experiment *ent.Experiment, cause error, now time.Time) error {
-	reason := strings.TrimSpace(cause.Error())
-	const code = "start_failed"
-	update := assignment.Update().SetState(cloudsshassignment.StateFailed).SetFinishedAt(now).
-		SetFailureCode(code).SetFailureReason(reason).SetLastError(reason)
-	if exitCode, ok := startExitCode(cause); ok {
-		update.SetExitCode(exitCode)
+	experimentUpdate := experiment.Update().SetState(finalState).SetFinishedAt(finishedAt).SetNillableExitCode(assignment.ExitCode).
+		SetNillableStartedAt(assignment.StartedAt).SetNillableLogTail(assignment.LogTail).SetMetrics(metrics).SetEstimatedCostMilli(0).
+		SetBudgetFinalizedAt(now).SetProviderStatus("finished").ClearLeaseOwner().ClearLeaseExpiresAt()
+	metadata["state"] = finalState
+	if assignment.ExitCode != nil {
+		metadata["exit_code"] = *assignment.ExitCode
 	}
-	if _, err := update.Save(ctx); err != nil {
-		return err
-	}
-	attemptUpdate := s.client.Attempt.UpdateOneID(attempt.ID).SetState("failed").SetFinishedAt(now).
-		SetFailureCode(code).SetFailureReason(reason)
-	if exitCode, ok := startExitCode(cause); ok {
-		attemptUpdate.SetExitCode(exitCode)
-	}
-	if _, err := attemptUpdate.Save(ctx); err != nil {
-		return err
-	}
-	experimentUpdate := s.client.Experiment.UpdateOneID(experiment.ID).SetState("failed").SetFinishedAt(now).
-		SetBudgetFinalizedAt(now).SetFailureCode(code).SetFailureReason(reason).SetProviderStatus("finished").
-		ClearLeaseOwner().ClearLeaseExpiresAt()
-	if exitCode, ok := startExitCode(cause); ok {
-		experimentUpdate.SetExitCode(exitCode)
+	if failureCode != "" {
+		experimentUpdate.SetFailureCode(failureCode).SetFailureReason(failureReason)
+		metadata["failure_code"] = failureCode
+	} else {
+		// An emergency stop writes its code before the run ends. A run that had
+		// already succeeded must not keep it.
+		experimentUpdate.ClearFailureCode().ClearFailureReason()
 	}
 	if _, err := experimentUpdate.Save(ctx); err != nil {
 		return err
 	}
-	if err := releaseReservation(ctx, s.client, experiment); err != nil {
+	if err := releaseReservation(ctx, tx.Client(), experiment); err != nil {
 		return err
 	}
-	_, err := s.client.AuditEvent.Create().SetTenantID(experiment.TenantID).SetActorType("system").SetActorID(s.config.InstanceID).
-		SetAction("experiment.finalized").SetTargetType("experiment").SetTargetID(experiment.PublicID.String()).
-		SetMetadata(map[string]any{"state": "failed", "attempt_id": attempt.PublicID.String(), "failure_code": code, "backend": Backend}).Save(ctx)
+	_, err := audit.SetAction("experiment.finalized").SetMetadata(metadata).Save(ctx)
+	return err
+}
+
+// recordStartError shows why the last tick made no progress. The run stays
+// active, so the next tick tries again. A run that another reconciler settled in
+// the meantime does not get the error.
+func (s *Service) recordStartError(ctx context.Context, assignment *ent.CloudSSHAssignment, cause error) error {
+	if cause == nil {
+		return nil
+	}
+	_, err := s.client.CloudSSHAssignment.Update().
+		Where(cloudsshassignment.IDEQ(assignment.ID), cloudsshassignment.FinishedAtIsNil()).
+		SetLastError(storableText(strings.TrimSpace(cause.Error()))).Save(ctx)
 	return err
 }
 
@@ -443,25 +608,47 @@ func stopReason(experiment *ent.Experiment, assignment *ent.CloudSSHAssignment, 
 	return "cancelled"
 }
 
-func sshCloudResult(experiment *ent.Experiment, exitCode int, reason string) (string, string, string, string) {
+// sshCloudResult maps how a run ended to the assignment state, failure code, and
+// failure reason. exitCode is nil when the host has no exit status for it.
+func sshCloudResult(experiment *ent.Experiment, exitCode *int, reason string) (cloudsshassignment.State, string, string) {
 	if experiment.DesiredState == "cancelled" || reason == "cancelled" || reason == "emergency" {
-		code := "cancelled"
-		message := "experiment was cancelled by an authorized request"
-		if reason == "emergency" || (experiment.FailureCode != nil && *experiment.FailureCode == "emergency_stop") {
-			code, message = "emergency_stop", "experiment was stopped by the Owner emergency action"
-		}
-		return "cancelled", "cancelled", code, message
+		code, message := cancellationResult(experiment, reason)
+		return cloudsshassignment.StateCancelled, code, message
 	}
 	switch reason {
 	case "timeout":
-		return "timed_out", "failed", "runtime_timeout", "experiment exceeded its extended runtime deadline"
+		return cloudsshassignment.StateTimedOut, "runtime_timeout", "experiment exceeded its extended runtime deadline"
+	case provisionTimeout:
+		return cloudsshassignment.StateFailed, provisionTimeout, "Cloud SSH workload did not start before the provisioning deadline"
 	case "oom":
-		return "failed", "failed", "oom", "the workload was terminated after exhausting GPU or host memory"
+		return cloudsshassignment.StateFailed, "oom", "the workload was terminated after exhausting GPU or host memory"
 	}
-	if exitCode == 0 {
-		return "succeeded", "succeeded", "", ""
+	if exitCode == nil {
+		return cloudsshassignment.StateFailed, "command_failed", "experiment command ended without recording an exit status: it was killed, the host restarted, or the command itself ended the shell (exit, exec, set -e)"
 	}
-	return "failed", "failed", "command_failed", fmt.Sprintf("experiment command exited with code %d", exitCode)
+	if *exitCode == 0 {
+		return cloudsshassignment.StateSucceeded, "", ""
+	}
+	return cloudsshassignment.StateFailed, "command_failed", fmt.Sprintf("experiment command exited with code %d", *exitCode)
+}
+
+func cancellationResult(experiment *ent.Experiment, reason string) (string, string) {
+	if reason == "emergency" || (experiment.FailureCode != nil && *experiment.FailureCode == "emergency_stop") {
+		return "emergency_stop", "experiment was stopped by the Owner emergency action"
+	}
+	return "cancelled", "experiment was cancelled by an authorized request"
+}
+
+// experimentActive reports whether an Experiment occupies a concurrency slot.
+// These are the states the scheduler counts. Reconcile must act on all of them:
+// one that it skipped would keep its slot forever.
+func experimentActive(experiment *ent.Experiment) bool {
+	switch experiment.State {
+	case "provisioning", "running", "cancelling", "collecting":
+		return true
+	default:
+		return false
+	}
 }
 
 func assignmentTerminal(state cloudsshassignment.State) bool {
@@ -492,11 +679,11 @@ func releaseReservation(ctx context.Context, client *ent.Client, experiment *ent
 	return err
 }
 
-func truncateLog(value string) string {
-	if len(value) <= maxLogTailBytes {
-		return value
+func textOf(value *string) string {
+	if value == nil {
+		return ""
 	}
-	return value[len(value)-maxLogTailBytes:]
+	return *value
 }
 
 func snapshotInt(snapshot map[string]any, key string) int {
