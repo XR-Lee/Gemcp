@@ -13,6 +13,10 @@ import (
 
 const defaultDatabaseURL = "postgres://gemcp:gemcp@localhost:5432/gemcp?sslmode=disable"
 
+// Loopback, because the development defaults skip the Owner password and run
+// commands on this host. A container has to ask for a wider bind.
+const defaultAddress = "127.0.0.1:8080"
+
 type Config struct {
 	Environment              string
 	Address                  string
@@ -147,7 +151,7 @@ func Load() (Config, error) {
 	}
 	cfg := Config{
 		Environment:              environment,
-		Address:                  envOrDefault("GEMCP_ADDRESS", ":8080"),
+		Address:                  envOrDefault("GEMCP_ADDRESS", defaultAddress),
 		DatabaseURL:              envOrDefault("GEMCP_DATABASE_URL", defaultDatabaseURL),
 		DatabaseConnectTimeout:   databaseConnectTimeout,
 		ShutdownTimeout:          shutdownTimeout,
@@ -176,8 +180,8 @@ func Load() (Config, error) {
 		NotificationPollInterval: notificationPollInterval,
 	}
 
-	if !strings.HasPrefix(cfg.Address, ":") && !strings.Contains(cfg.Address, ":") {
-		return Config{}, fmt.Errorf("GEMCP_ADDRESS must be host:port or :port")
+	if err := validateListenAddress(cfg); err != nil {
+		return Config{}, err
 	}
 	if cfg.DatabaseURL == "" {
 		return Config{}, fmt.Errorf("GEMCP_DATABASE_URL is required")
@@ -229,6 +233,32 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("GEMCP_LOCAL_PROCESS_ENABLED requires GEMCP_SSH_CLOUD_ENABLED")
 	}
 	return cfg, nil
+}
+
+// validateListenAddress allows passwordless Owner login and local host
+// execution only on a loopback address, because both trust every client that
+// can connect. An empty or unspecified host means every interface. Hostnames
+// other than localhost are not resolved, so they count as exposed.
+func validateListenAddress(cfg Config) error {
+	host, port, err := net.SplitHostPort(cfg.Address)
+	if err != nil {
+		return fmt.Errorf("GEMCP_ADDRESS must be host:port or :port")
+	}
+	if isLoopbackHost(host) {
+		return nil
+	}
+	var turnOff []string
+	if cfg.SkipPassword {
+		turnOff = append(turnOff, "GEMCP_DEV_SKIP_PASSWORD=false")
+	}
+	if cfg.LocalProcessEnabled {
+		turnOff = append(turnOff, "GEMCP_LOCAL_PROCESS_ENABLED=false")
+	}
+	if len(turnOff) == 0 {
+		return nil
+	}
+	return fmt.Errorf("GEMCP_ADDRESS=%s is not loopback, so passwordless login and local host execution are refused; listen on %s or set %s",
+		cfg.Address, net.JoinHostPort("127.0.0.1", port), strings.Join(turnOff, " and "))
 }
 
 func developmentPublicURL(environment, publicURL string) string {

@@ -42,6 +42,8 @@ Prerequisites the bootstrap script will check or install:
 
 `bootstrap-local.sh` writes repo-root `.env` from `deploy/env.local.example`, generates `GEMCP_MASTER_KEY` and `GEMCP_BOOTSTRAP_TOKEN`, creates the `gemcp` role/database, and builds `./bin/gemcp`. `gemcp serve` reads that `.env` (process environment still wins). `GEMCP_AUTO_MIGRATE` is true for development so `/api/v1/setup/status` does not 500 while `/healthz` and `/readyz` return 200. The local template now also turns on `GEMCP_SCHEDULER_ENABLED`, `GEMCP_SSH_CLOUD_ENABLED`, and `GEMCP_LOCAL_PROCESS_ENABLED` so the CPU loop can dispatch a host process on `127.0.0.1` without NVIDIA. Development serve defaults those three on when they are omitted from the environment. If you already have a `.env` that copied the production example (`=false`), re-run bootstrap — it rewrites the three flags to true — and restart serve.
 
+Local HTTP listens on `127.0.0.1` only (`GEMCP_ADDRESS=127.0.0.1:8080`, also the default when it is unset). On any other address (`:8080`, `0.0.0.0:8080`, a LAN IP), `gemcp serve` and `gemcp watchdog` refuse to start while passwordless login (`GEMCP_DEV_SKIP_PASSWORD`) or local execution (`GEMCP_LOCAL_PROCESS_ENABLED`) is on, and development turns both on by default. A `.env` from an earlier checkout still says `GEMCP_ADDRESS=:8080`; re-run bootstrap to move it to loopback. To use the console of a tester VM from your laptop, run `ssh -L 8080:127.0.0.1:8080 <vm>` on the laptop and open `http://127.0.0.1:8080` there.
+
 Do **not** copy `.env.example` for this path. That file is the production Compose template (`GEMCP_ENV=production`, `GEMCP_SECURE_COOKIES=true`, Compose-only `GEMCP_DATABASE_URL`). The old documented command that only exported `GEMCP_DATABASE_URL` never loaded `.env`, so serve died on the master-key placeholder or came up without migrations.
 
 In a second terminal:
@@ -63,7 +65,7 @@ Each instance needs its own checkout, port, and database. In the second checkout
 GEMCP_LOCAL_PORT=8090 ./scripts/bootstrap-local.sh
 ```
 
-That writes `.env` with `GEMCP_ADDRESS=:8090`, `GEMCP_PUBLIC_URL=http://127.0.0.1:8090`, and the database `gemcp_8090` in `POSTGRES_DB` and `GEMCP_DATABASE_URL`. The smoke and CPU-loop scripts follow `GEMCP_PUBLIC_URL`. With an existing `.env`, edit those keys yourself. The instances share the `gemcp` role. Bootstrap does not reset that role's password while it owns another instance's database; if the passwords differ, it stops and asks you to match `POSTGRES_PASSWORD` or to give the instance its own `POSTGRES_USER`. Browsers share cookies between ports on one host, so sign in to the second console from another browser profile.
+That writes `.env` with `GEMCP_ADDRESS=127.0.0.1:8090`, `GEMCP_PUBLIC_URL=http://127.0.0.1:8090`, and the database `gemcp_8090` in `POSTGRES_DB` and `GEMCP_DATABASE_URL`. The smoke and CPU-loop scripts follow `GEMCP_PUBLIC_URL`. With an existing `.env`, edit those keys yourself. The instances share the `gemcp` role. Bootstrap does not reset that role's password while it owns another instance's database; if the passwords differ, it stops and asks you to match `POSTGRES_PASSWORD` or to give the instance its own `POSTGRES_USER`. Browsers share cookies between ports on one host, so sign in to the second console from another browser profile.
 
 ## First-run and console
 
@@ -105,7 +107,7 @@ All three stay off after upgrade on purpose.
 | `GEMCP_SCHEDULER_ENABLED=true` | FIFO dispatch of new Experiments on enabled backends | `GEMCP_PUBLIC_URL` may be credential-free HTTPS or loopback HTTP; AutoDL Runner callbacks still require HTTPS, and paid AutoDL requires a healthy Watchdog |
 | `GEMCP_SELF_HOSTED_ENABLED=true` | Node enrollment, Nodes console, `gemcp-node` | A remote node needs a reachable HTTPS `GEMCP_PUBLIC_URL`; Linux x86_64 NVIDIA host; Node Setup clones the **exact commit**, not `v0.19.0` |
 | `GEMCP_SSH_CLOUD_ENABLED=true` | Experimental outbound-SSH host process backend | Loopback HTTP is sufficient because the control plane opens SSH and polls the process; no inbound Runner callback is used |
-| `GEMCP_LOCAL_PROCESS_ENABLED=true` | Same Cloud SSH observer, but `127.0.0.1` / `localhost` run as a local `sh -c` process | Requires Cloud SSH + scheduler; dummy password `local-process`; no NVIDIA |
+| `GEMCP_LOCAL_PROCESS_ENABLED=true` | Same Cloud SSH observer, but `127.0.0.1` / `localhost` run as a local `sh -c` process | Requires Cloud SSH + scheduler and a loopback `GEMCP_ADDRESS`; dummy password `local-process`; no NVIDIA |
 
 A local loopback HTTP process can enable the scheduler and Cloud SSH. `config.Load` also accepts loopback HTTP with Self-hosted enabled, but a remote `gemcp-node` cannot reach the control plane through that loopback address. AutoDL create remains blocked until `GEMCP_PUBLIC_URL` is HTTPS.
 
