@@ -243,12 +243,36 @@ load_env() {
 use_local_port() {
   local port=$1 database
   database="gemcp_$port"
-  replace_env_value "$repo_root/.env" GEMCP_ADDRESS ":$port"
+  replace_env_value "$repo_root/.env" GEMCP_ADDRESS "127.0.0.1:$port"
   replace_env_value "$repo_root/.env" GEMCP_PORT "$port"
   replace_env_value "$repo_root/.env" GEMCP_PUBLIC_URL "http://127.0.0.1:$port"
   replace_env_value "$repo_root/.env" POSTGRES_DB "$database"
   replace_env_value "$repo_root/.env" GEMCP_DATABASE_URL "postgres://${POSTGRES_USER:-gemcp}:${POSTGRES_PASSWORD:-gemcp}@127.0.0.1:5432/$database?sslmode=disable"
   log "Configured this instance for port $port and database $database (GEMCP_LOCAL_PORT)."
+}
+
+# enable_local_loop turns on the flags the local CPU loop needs. `gemcp serve`
+# allows local execution only on a loopback address, so any other address, such
+# as the `:8080` that earlier templates wrote, moves to 127.0.0.1. An instance
+# opened to other machines on purpose, with both loopback-only flags off, is
+# left alone.
+enable_local_loop() {
+  local address=${GEMCP_ADDRESS:-}
+  case "$address" in
+    127.*:* | localhost:* | "[::1]:"*) ;;
+    *:*)
+      if [ "${GEMCP_DEV_SKIP_PASSWORD:-}" = false ] && [ "${GEMCP_LOCAL_PROCESS_ENABLED:-}" = false ]; then
+        log "GEMCP_ADDRESS=$address is open to other machines; leaving the local CPU loop flags as they are."
+        return
+      fi
+      replace_env_value "$repo_root/.env" GEMCP_ADDRESS "127.0.0.1:${address##*:}"
+      log "Changed GEMCP_ADDRESS from $address to 127.0.0.1:${address##*:}: passwordless login and local execution need a loopback address."
+      ;;
+  esac
+  replace_env_value "$repo_root/.env" GEMCP_SSH_CLOUD_ENABLED true
+  replace_env_value "$repo_root/.env" GEMCP_LOCAL_PROCESS_ENABLED true
+  replace_env_value "$repo_root/.env" GEMCP_SCHEDULER_ENABLED true
+  log "Enabled local CPU loop flags in .env (restart serve if it is already running)."
 }
 
 ensure_env() {
@@ -290,10 +314,7 @@ ensure_env() {
   # Existing local .env files copied from the production example leave these
   # false and then register_ssh_cloud_node returns "Cloud SSH execution is disabled".
   if [ "${GEMCP_ENV:-development}" != "production" ]; then
-    replace_env_value "$repo_root/.env" GEMCP_SSH_CLOUD_ENABLED true
-    replace_env_value "$repo_root/.env" GEMCP_LOCAL_PROCESS_ENABLED true
-    replace_env_value "$repo_root/.env" GEMCP_SCHEDULER_ENABLED true
-    log "Enabled local CPU loop flags in .env (restart serve if it is already running)."
+    enable_local_loop
   fi
   load_env
 }

@@ -116,7 +116,7 @@ func TestLocalDevBootstrapMatchesBinary(t *testing.T) {
 		body := string(payload)
 		switch {
 		case strings.HasSuffix(filename, "bootstrap-local.sh"):
-			for _, required := range []string{"deploy/env.local.example", "GEMCP_MASTER_KEY", "make build", "PostgreSQL", "no GPU"} {
+			for _, required := range []string{"deploy/env.local.example", "GEMCP_MASTER_KEY", "make build", "PostgreSQL", "no GPU", `GEMCP_ADDRESS "127.0.0.1:$port"`} {
 				if !strings.Contains(body, required) {
 					t.Fatalf("%s does not contain %q", filename, required)
 				}
@@ -139,7 +139,7 @@ func TestLocalDevBootstrapMatchesBinary(t *testing.T) {
 			}
 		case strings.HasSuffix(filename, "env.local.example"):
 			for _, required := range []string{
-				"GEMCP_ENV=development", "GEMCP_SECURE_COOKIES=false", "GEMCP_AUTO_MIGRATE=true",
+				"GEMCP_ENV=development", "GEMCP_ADDRESS=127.0.0.1:8080", "GEMCP_SECURE_COOKIES=false", "GEMCP_AUTO_MIGRATE=true",
 				"GEMCP_PUBLIC_URL=http://127.0.0.1:8080", `GEMCP_DEV_ORGANIZATION="Local Lab"`,
 				"GEMCP_LOCAL_PROCESS_ENABLED=true", "GEMCP_SSH_CLOUD_ENABLED=true", "GEMCP_SCHEDULER_ENABLED=true",
 			} {

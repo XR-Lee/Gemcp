@@ -274,7 +274,7 @@ Owner-facing compute has four paths. They do not silently fall back to one anoth
 
 | Path | How it runs | Notes |
 | --- | --- | --- |
-| Local process | Host process on loopback | `GEMCP_LOCAL_PROCESS_ENABLED`; development default. Uses the Cloud SSH host-process machinery, not a fifth scheduler. |
+| Local process | Host process on loopback | `GEMCP_LOCAL_PROCESS_ENABLED`; development default, refused unless `GEMCP_ADDRESS` is loopback. Uses the Cloud SSH host-process machinery, not a fifth scheduler. |
 | Cloud SSH | Control plane outbound SSH, argv as a host process | Experimental; `GEMCP_SSH_CLOUD_ENABLED`. No image lock, no Docker, no Git archive. |
 | Self-hosted | `gemcp-node` dials outbound HTTPS; Docker + one GPU | Feature-gated. Node Token never enters the container. |
 | AutoDL | Official Private Cloud or Public Elastic Job APIs | Paid path. Public Pro is not a scheduling fallback. |

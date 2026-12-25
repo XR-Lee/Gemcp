@@ -29,6 +29,8 @@ RUN apk add --no-cache ca-certificates git openssh-client tzdata && \
 WORKDIR /app
 COPY --from=backend-builder /out/gemcp /usr/local/bin/gemcp
 USER gemcp
+# The binary defaults to loopback, which a published port cannot reach.
+ENV GEMCP_ADDRESS=:8080
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/gemcp"]
 CMD ["serve"]

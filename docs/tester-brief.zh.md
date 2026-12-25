@@ -42,6 +42,8 @@ bootstrap 脚本会检查或安装的前置条件：
 
 `bootstrap-local.sh` 用 `deploy/env.local.example` 在仓库根写 `.env`，生成 `GEMCP_MASTER_KEY` 和 `GEMCP_BOOTSTRAP_TOKEN`，创建 `gemcp` 角色和数据库，并构建 `./bin/gemcp`。`gemcp serve` 读取这份 `.env`（进程环境变量仍然优先）。开发时 `GEMCP_AUTO_MIGRATE` 为 true，因此 `/api/v1/setup/status` 不会 500，而 `/healthz` 和 `/readyz` 返回 200。本地模板还会打开 `GEMCP_SCHEDULER_ENABLED`、`GEMCP_SSH_CLOUD_ENABLED` 和 `GEMCP_LOCAL_PROCESS_ENABLED`，这样 CPU 循环可以在 `127.0.0.1` 上调度主机进程，不需要 NVIDIA。开发 serve 在环境变量省略这三项时默认打开它们。如果你已有一份从生产示例抄来的 `.env`（这三项为 `=false`），重新跑 bootstrap——它会把三个开关改回 true——然后重启 serve。
 
+本地 HTTP 只监听 `127.0.0.1`（`GEMCP_ADDRESS=127.0.0.1:8080`，不设置时默认也是它）。换成其他地址（`:8080`、`0.0.0.0:8080`、局域网 IP）时，只要免密登录（`GEMCP_DEV_SKIP_PASSWORD`）或本地执行（`GEMCP_LOCAL_PROCESS_ENABLED`）有一个开着，`gemcp serve` 和 `gemcp watchdog` 就拒绝启动；开发环境默认两个都开。旧 checkout 的 `.env` 里还是 `GEMCP_ADDRESS=:8080`，重新跑 bootstrap 会把它改成回环地址。要在笔记本上用测试虚拟机的控制台，在笔记本上运行 `ssh -L 8080:127.0.0.1:8080 <vm>`，再打开 `http://127.0.0.1:8080`。
+
 这条路径**不要**复制 `.env.example`。那个文件是生产 Compose 模板（`GEMCP_ENV=production`、`GEMCP_SECURE_COOKIES=true`、只给 Compose 用的 `GEMCP_DATABASE_URL`）。旧文档里只导出 `GEMCP_DATABASE_URL` 的命令不会加载 `.env`，于是 serve 会死在 master-key 占位符上，或者起来但没有迁移。
 
 第二个终端：
@@ -63,7 +65,7 @@ Compose（`deploy/`）用于带隧道的 HTTPS 主机。不要把 8080 暴露到
 GEMCP_LOCAL_PORT=8090 ./scripts/bootstrap-local.sh
 ```
 
-脚本写出的 `.env` 里是 `GEMCP_ADDRESS=:8090`、`GEMCP_PUBLIC_URL=http://127.0.0.1:8090`，`POSTGRES_DB` 和 `GEMCP_DATABASE_URL` 指向数据库 `gemcp_8090`。smoke 和 CPU loop 脚本都跟着 `GEMCP_PUBLIC_URL` 走。已经有 `.env` 的话，自己改这几个键。两个实例共用 `gemcp` 角色。只要这个角色还拥有另一个实例的数据库，bootstrap 就不会重置它的密码；密码不一致时脚本会停下，让你把 `POSTGRES_PASSWORD` 改成一致，或者给这个实例单独的 `POSTGRES_USER`。浏览器在同一主机的不同端口之间共享 cookie，所以第二个控制台请用另一个浏览器配置文件登录。
+脚本写出的 `.env` 里是 `GEMCP_ADDRESS=127.0.0.1:8090`、`GEMCP_PUBLIC_URL=http://127.0.0.1:8090`，`POSTGRES_DB` 和 `GEMCP_DATABASE_URL` 指向数据库 `gemcp_8090`。smoke 和 CPU loop 脚本都跟着 `GEMCP_PUBLIC_URL` 走。已经有 `.env` 的话，自己改这几个键。两个实例共用 `gemcp` 角色。只要这个角色还拥有另一个实例的数据库，bootstrap 就不会重置它的密码；密码不一致时脚本会停下，让你把 `POSTGRES_PASSWORD` 改成一致，或者给这个实例单独的 `POSTGRES_USER`。浏览器在同一主机的不同端口之间共享 cookie，所以第二个控制台请用另一个浏览器配置文件登录。
 
 ## 首次运行与控制台
 
@@ -105,7 +107,7 @@ make frontend-test
 | `GEMCP_SCHEDULER_ENABLED=true` | 在已启用的后端上 FIFO 调度新 Experiment | `GEMCP_PUBLIC_URL` 可以是不含凭据的 HTTPS 或回环 HTTP；AutoDL Runner 回调仍要 HTTPS，付费 AutoDL 还要健康的 Watchdog |
 | `GEMCP_SELF_HOSTED_ENABLED=true` | Node enrollment、Nodes 控制台、`gemcp-node` | 远程节点需要可达的 HTTPS `GEMCP_PUBLIC_URL`；Linux x86_64 NVIDIA 主机；Node Setup 克隆**精确 commit**，不是 `v0.19.0` |
 | `GEMCP_SSH_CLOUD_ENABLED=true` | 实验性的出站 SSH 主机进程后端 | 回环 HTTP 就够，因为控制面自己开 SSH 并轮询进程；没有入站 Runner 回调 |
-| `GEMCP_LOCAL_PROCESS_ENABLED=true` | 同一套 Cloud SSH 观察者，但 `127.0.0.1` / `localhost` 以本地 `sh -c` 进程运行 | 需要 Cloud SSH + scheduler；占位密码 `local-process`；不需要 NVIDIA |
+| `GEMCP_LOCAL_PROCESS_ENABLED=true` | 同一套 Cloud SSH 观察者，但 `127.0.0.1` / `localhost` 以本地 `sh -c` 进程运行 | 需要 Cloud SSH + scheduler，且 `GEMCP_ADDRESS` 是回环地址；占位密码 `local-process`；不需要 NVIDIA |
 
 本地回环 HTTP 进程可以打开 scheduler 和 Cloud SSH。`config.Load` 在打开 Self-hosted 时也接受回环 HTTP，但远程 `gemcp-node` 无法通过那个回环地址连上控制面。在 `GEMCP_PUBLIC_URL` 成为 HTTPS 之前，AutoDL create 仍然被挡住。
 

@@ -12,6 +12,8 @@ services:
       - .env
     environment:
       GEMCP_DATABASE_URL: ${GEMCP_DATABASE_URL}
+      # The binary defaults to loopback, which a published port cannot reach.
+      GEMCP_ADDRESS: "${GEMCP_ADDRESS:-:8080}"
     ports:
       - "127.0.0.1:${GEMCP_PORT:-8080}:8080"
     depends_on:
